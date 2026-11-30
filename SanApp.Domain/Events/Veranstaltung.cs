@@ -50,8 +50,8 @@ public sealed class Veranstaltung
         return new Veranstaltung(
             Guid.NewGuid(),
             normalized.Name,
-            startzeitpunkt,
-            endzeitpunkt,
+            startzeitpunkt.ToUniversalTime(),
+            endzeitpunkt.ToUniversalTime(),
             normalized.Ort,
             normalized.Auftraggeber,
             initialStatus,
@@ -87,8 +87,8 @@ public sealed class Veranstaltung
         return new Veranstaltung(
             id,
             normalized.Name,
-            startzeitpunkt,
-            endzeitpunkt,
+            startzeitpunkt.ToUniversalTime(),
+            endzeitpunkt.ToUniversalTime(),
             normalized.Ort,
             normalized.Auftraggeber,
             status,
@@ -113,8 +113,8 @@ public sealed class Veranstaltung
 
         var normalized = ValidateAndNormalize(name, startzeitpunkt, endzeitpunkt, ort, auftraggeber);
         Name = normalized.Name;
-        Startzeitpunkt = startzeitpunkt;
-        Endzeitpunkt = endzeitpunkt;
+        Startzeitpunkt = startzeitpunkt.ToUniversalTime();
+        Endzeitpunkt = endzeitpunkt.ToUniversalTime();
         Ort = normalized.Ort;
         Auftraggeber = normalized.Auftraggeber;
         Version = CreateVersion(Version);

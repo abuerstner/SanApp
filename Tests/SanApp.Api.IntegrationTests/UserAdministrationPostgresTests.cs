@@ -28,7 +28,13 @@ public sealed class UserAdministrationPostgresTests
 
         var userReservation = await operations.ReserveAsync(CreationOperationTypes.User, operationId, cancellationToken);
         var repeatedUserReservation = await operations.ReserveAsync(CreationOperationTypes.User, operationId, cancellationToken);
-        var eventReservation = await operations.ReserveAsync(CreationOperationTypes.Event, operationId, cancellationToken);
+        var eventReservation = await operations.ReserveAsync(CreationOperationTypes.Event, operationId, cancellationToken, "event-input-v1");
+        var repeatedEventReservation = await operations.ReserveAsync(CreationOperationTypes.Event, operationId, cancellationToken, "event-input-v1");
+        await Assert.ThrowsAsync<CreationOperationConflictException>(() => operations.ReserveAsync(
+            CreationOperationTypes.Event,
+            operationId,
+            cancellationToken,
+            "event-input-v2"));
         await operations.RejectAsync(CreationOperationTypes.User, operationId, "INVALID_REQUEST", cancellationToken);
         var rejectedStatus = await operations.GetAsync(CreationOperationTypes.User, operationId, cancellationToken);
         var repeatedRejectedReservation = await operations.ReserveAsync(CreationOperationTypes.User, operationId, cancellationToken);
@@ -36,6 +42,8 @@ public sealed class UserAdministrationPostgresTests
         Assert.True(userReservation.IsNew);
         Assert.False(repeatedUserReservation.IsNew);
         Assert.True(eventReservation.IsNew);
+        Assert.False(repeatedEventReservation.IsNew);
+        Assert.Equal(CreationOperationState.InProgress, repeatedEventReservation.Status.State);
         Assert.Equal(CreationOperationState.InProgress, repeatedUserReservation.Status.State);
         Assert.NotNull(rejectedStatus);
         Assert.Equal(CreationOperationState.Rejected, rejectedStatus.State);
@@ -99,9 +107,15 @@ public sealed class UserAdministrationPostgresTests
             firstAdministration.CreateUserAsync(firstOperation, "User@example.test", [ApplicationRoles.Helfer], cancellationToken),
             secondAdministration.CreateUserAsync(secondOperation, "  user@EXAMPLE.test  ", [ApplicationRoles.Einsatzleitung], cancellationToken));
 
-        Assert.Single(results, result => result.State == UserCreationState.Succeeded);
+        var winner = Assert.Single(results, result => result.State == UserCreationState.Succeeded);
         var rejected = Assert.Single(results, result => result.State == UserCreationState.Rejected);
         Assert.Equal("EMAIL_ALREADY_USED", rejected.ErrorCode);
+        var persisted = await fixture.Users.FindByIdAsync(winner.UserId!);
+        Assert.NotNull(persisted);
+        Assert.Equal(winner.OperationId == firstOperation ? "User@example.test" : "user@EXAMPLE.test", persisted.Email);
+        Assert.Equal(
+            winner.OperationId == firstOperation ? [ApplicationRoles.Helfer] : [ApplicationRoles.Einsatzleitung],
+            (await fixture.Users.GetRolesAsync(persisted)).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(1, await fixture.Context.Users.CountAsync(user => user.NormalizedEmail == "USER@EXAMPLE.TEST", cancellationToken));
     }
 

@@ -16,7 +16,7 @@ partial class SanAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261124155107_CompleteAccountSwitch";
+    public override string LastMigrationId => "20261125081433_Veranstaltungen";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -159,6 +159,43 @@ partial class SanAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("AspNetUserTokens");
             });
 
+        modelBuilder.Entity("SanApp.Domain.Events.Veranstaltung", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Auftraggeber")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset>("Endzeitpunkt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Ort")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset>("Startzeitpunkt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Version")
+                    .IsConcurrencyToken()
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.ToTable("Veranstaltungen");
+            });
+
         modelBuilder.Entity("SanApp.Infrastructure.Identity.ApplicationUser", b =>
             {
                 b.Property<string>("Id")
@@ -253,6 +290,9 @@ partial class SanAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<string>("ErrorCode")
+                    .HasColumnType("text");
+
+                b.Property<string>("RequestFingerprint")
                     .HasColumnType("text");
 
                 b.Property<string>("ResourceId")

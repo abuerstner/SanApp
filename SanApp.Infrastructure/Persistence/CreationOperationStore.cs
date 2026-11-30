@@ -8,7 +8,8 @@ public sealed class CreationOperationStore(SanAppDbContext database) : ICreation
     public async Task<CreationOperationReservation> ReserveAsync(
         string type,
         Guid operationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? requestFingerprint = null)
     {
         ValidateReservation(type, operationId);
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
@@ -19,6 +20,12 @@ public sealed class CreationOperationStore(SanAppDbContext database) : ICreation
             cancellationToken);
         if (existing is not null)
         {
+            if (type == CreationOperationTypes.Event
+                && !string.Equals(existing.RequestFingerprint, requestFingerprint, StringComparison.Ordinal))
+            {
+                throw new CreationOperationConflictException();
+            }
+
             await transaction.CommitAsync(cancellationToken);
             return new CreationOperationReservation(false, ToStatus(existing, wasExisting: true));
         }
@@ -27,7 +34,8 @@ public sealed class CreationOperationStore(SanAppDbContext database) : ICreation
         {
             Type = type,
             OperationId = operationId,
-            State = CreationOperationState.InProgress
+            State = CreationOperationState.InProgress,
+            RequestFingerprint = requestFingerprint
         };
         database.CreationOperations.Add(operation);
         await database.SaveChangesAsync(cancellationToken);

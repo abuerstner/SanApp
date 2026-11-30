@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SanApp.Application.Users;
 using SanApp.Infrastructure.Identity;
 using SanApp.Infrastructure.Persistence;
@@ -22,8 +24,9 @@ public sealed class IdentityBootstrapTests
             .Build();
         await database.StartAsync(cancellationToken);
 
+        var logCapture = new BootstrapLogCapture();
         var services = new ServiceCollection();
-        services.AddLogging();
+        services.AddLogging(logging => logging.AddProvider(logCapture));
         services.AddDataProtection();
         services.AddDbContext<SanAppDbContext>(options => options.UseNpgsql(database.GetConnectionString()));
         services.AddSingleton<ILookupNormalizer, EmailLookupNormalizer>();
@@ -57,6 +60,7 @@ public sealed class IdentityBootstrapTests
 
         Assert.Contains("Bootstrap:AdminEmail", missingError.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("private@example.test", missingError.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Strong9!Password", missingError.Message, StringComparison.Ordinal);
         Assert.Equal(0, await context.Users.CountAsync(cancellationToken));
 
         foreach (var invalidSettings in new[]
@@ -78,8 +82,12 @@ public sealed class IdentityBootstrapTests
                 userManager,
                 roleManager,
                 Configuration(invalidSettings));
-            await Assert.ThrowsAsync<InvalidOperationException>(
+            var invalidError = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => invalidBootstrapper.EnsureInitialAdministratorAsync(cancellationToken));
+            foreach (var setting in invalidSettings)
+            {
+                Assert.DoesNotContain(setting.Value!, invalidError.Message, StringComparison.Ordinal);
+            }
             Assert.Equal(0, await context.Users.CountAsync(cancellationToken));
             Assert.Empty(await context.Roles.ToListAsync(cancellationToken));
         }
@@ -125,6 +133,14 @@ public sealed class IdentityBootstrapTests
         Assert.True(await userManager.CheckPasswordAsync(administrator, "Strong9!Password"));
         Assert.False(await userManager.CheckPasswordAsync(administrator, "Different9!Password"));
         Assert.Equal(1, await context.Users.CountAsync(cancellationToken));
+        foreach (var sensitiveValue in new[]
+        {
+            "private@example.test", "admin@example.test", "Admin@example.test", "changed@example.test",
+            "Strong9!Password", "Different9!Password", "Old9!Password", "not-an-email", "weak"
+        })
+        {
+            Assert.DoesNotContain(sensitiveValue, string.Join(Environment.NewLine, logCapture.Messages), StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]
@@ -205,4 +221,24 @@ public sealed class IdentityBootstrapTests
 
     private static IConfiguration Configuration(IEnumerable<KeyValuePair<string, string?>> settings) =>
         new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+
+    private sealed class BootstrapLogCapture : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<string> messages = new();
+        public IReadOnlyCollection<string> Messages => messages.ToArray();
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(messages);
+        public void Dispose() { }
+
+        private sealed class CapturingLogger(ConcurrentQueue<string> messages) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
+        }
+    }
 }

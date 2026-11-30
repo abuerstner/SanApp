@@ -12,6 +12,7 @@
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="IfDifferent" />
     <ProjectReference Include="..\..\SanApp\SanApp.Client\SanApp.Client.csproj" />
+    <ProjectReference Include="..\..\SanApp\SanApp\SanApp.csproj" />
   </ItemGroup>
 
   <ItemGroup>

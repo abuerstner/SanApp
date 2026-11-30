@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using SanApp.Domain.Events;
 using SanApp.Application.Drafts;
+using SanApp.Application.Operations;
 using SanApp.Infrastructure.Identity;
 
 namespace SanApp.Api;
@@ -68,6 +69,24 @@ public static class ApiErrors
                     title: "Der Formularentwurf wurde zwischenzeitlich geändert. Laden Sie den aktuellen Stand neu.",
                     statusCode: StatusCodes.Status409Conflict,
                     extensions: new Dictionary<string, object?> { ["errorCode"] = "STALE_DRAFT_VERSION" })
+                    .ExecuteAsync(context);
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+                when (context.Request.Path.StartsWithSegments("/api/veranstaltungen"))
+            {
+                await Results.Problem(
+                    title: "Die Veranstaltung wurde zwischenzeitlich geändert. Laden Sie den aktuellen Stand neu.",
+                    statusCode: StatusCodes.Status409Conflict,
+                    extensions: new Dictionary<string, object?> { ["errorCode"] = "STALE_EVENT_VERSION" })
+                    .ExecuteAsync(context);
+            }
+            catch (CreationOperationConflictException)
+                when (context.Request.Path.StartsWithSegments("/api/veranstaltungen"))
+            {
+                await Results.Problem(
+                    title: "Die Vorgangskennung wurde bereits mit abweichenden Angaben verwendet.",
+                    statusCode: StatusCodes.Status409Conflict,
+                    extensions: new Dictionary<string, object?> { ["errorCode"] = "OPERATION_INPUT_CONFLICT" })
                     .ExecuteAsync(context);
             }
             catch (UserAdministrationConflictException exception)

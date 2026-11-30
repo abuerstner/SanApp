@@ -11,7 +11,8 @@ public enum CreationOperationState
     Unknown,
     InProgress,
     Succeeded,
-    Rejected
+    Rejected,
+    Deleted
 }
 
 public sealed record CreationOperationStatus(
@@ -23,6 +24,8 @@ public sealed record CreationOperationStatus(
     bool WasExisting = false);
 
 public sealed record CreationOperationReservation(bool IsNew, CreationOperationStatus Status);
+
+public sealed class CreationOperationConflictException() : Exception("Die Vorgangskennung wurde bereits mit abweichenden Eingaben verwendet.");
 
 public sealed class CreationOperationOutcome
 {

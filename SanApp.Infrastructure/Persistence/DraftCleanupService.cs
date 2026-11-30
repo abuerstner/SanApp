@@ -11,11 +11,12 @@ public sealed class DraftCleanupService(
     ILogger<DraftCleanupService> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan DeletionReceiptLifetime = TimeSpan.FromMinutes(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(Interval);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
@@ -23,23 +24,31 @@ public sealed class DraftCleanupService(
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                throw;
+                return;
             }
             catch (Exception exception)
             {
                 logger.LogError("Form draft cleanup failed. Exception type: {ExceptionType}", exception.GetType().Name);
             }
+
+            if (!await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                return;
+            }
         }
     }
 
-    public async Task RunOnceAsync(CancellationToken cancellationToken)
+    public async Task<DraftCleanupResult> RunOnceAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<SanAppDbContext>();
         var now = timeProvider.GetUtcNow();
+        var cutoff = now.Subtract(DeletionReceiptLifetime);
+        var expiredDrafts = database.FormDrafts.Where(draft => draft.DeletedAtUtc == null && draft.ExpiresAtUtc <= now);
+        var expiredCount = await expiredDrafts.CountAsync(cancellationToken);
+        var overdueCount = await expiredDrafts.CountAsync(draft => draft.ExpiresAtUtc <= cutoff, cancellationToken);
         var receiptVersion = Guid.NewGuid().ToString("N");
-        await database.FormDrafts
-            .Where(draft => draft.DeletedAtUtc == null && draft.ExpiresAtUtc <= now)
+        var receiptsCreated = await expiredDrafts
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(draft => draft.TargetId, (string?)null)
                 .SetProperty(draft => draft.Name, (string?)null)
@@ -56,11 +65,11 @@ public sealed class DraftCleanupService(
                 .SetProperty(draft => draft.IsExpirationReceipt, true)
                 .SetProperty(draft => draft.Version, receiptVersion)
                 .SetProperty(draft => draft.DeletedAtUtc, now)
-                .SetProperty(draft => draft.ExpiresAtUtc, now.AddMinutes(5)), cancellationToken);
-        await database.FormDrafts
+                .SetProperty(draft => draft.ExpiresAtUtc, now.Add(DeletionReceiptLifetime)), cancellationToken);
+        var removedReceiptCount = await database.FormDrafts
             .Where(draft => draft.DeletedAtUtc != null && draft.ExpiresAtUtc <= now)
             .ExecuteDeleteAsync(cancellationToken);
-        await database.CreationOperations
+        var clearedAcknowledgementCount = await database.CreationOperations
             .Where(operation => operation.DraftId != null
                 && ((operation.DraftAcknowledgementExpiresAtUtc != null && operation.DraftAcknowledgementExpiresAtUtc <= now)
                     || (operation.DraftAcknowledgementExpiresAtUtc == null
@@ -72,5 +81,31 @@ public sealed class DraftCleanupService(
                 .SetProperty(operation => operation.DraftOwnerUserId, (string?)null)
                 .SetProperty(operation => operation.DraftAcknowledgementDeleted, (bool?)null)
                 .SetProperty(operation => operation.DraftAcknowledgementExpiresAtUtc, (DateTimeOffset?)null), cancellationToken);
+
+        var result = new DraftCleanupResult(expiredCount, overdueCount, receiptsCreated, removedReceiptCount, clearedAcknowledgementCount);
+        if (result.OverdueDraftCount > 0)
+        {
+            logger.LogWarning(
+                "Form draft cleanup deadline missed. Expired draft count: {ExpiredDraftCount}; overdue beyond five minutes: {OverdueDraftCount}.",
+                result.ExpiredDraftCount,
+                result.OverdueDraftCount);
+        }
+        else if (result.ExpiredDraftCount > 0 || result.RemovedReceiptCount > 0 || result.ClearedAcknowledgementCount > 0)
+        {
+            logger.LogInformation(
+                "Form draft cleanup completed. Expired draft count: {ExpiredDraftCount}; removed receipt count: {RemovedReceiptCount}; cleared acknowledgement count: {ClearedAcknowledgementCount}.",
+                result.ExpiredDraftCount,
+                result.RemovedReceiptCount,
+                result.ClearedAcknowledgementCount);
+        }
+
+        return result;
     }
 }
+
+public sealed record DraftCleanupResult(
+    int ExpiredDraftCount,
+    int OverdueDraftCount,
+    int ReceiptsCreatedCount,
+    int RemovedReceiptCount,
+    int ClearedAcknowledgementCount);

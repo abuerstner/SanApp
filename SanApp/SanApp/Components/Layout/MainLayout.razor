@@ -6,15 +6,11 @@
 <MudSnackbarProvider />
 
 <div class="page">
-    <div class="sidebar">
+    <aside class="sidebar" aria-label="Hauptnavigation">
         <NavMenu />
-    </div>
+    </aside>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
-
+    <main aria-label="Hauptinhalt">
         <article class="content px-4">
             @Body
         </article>

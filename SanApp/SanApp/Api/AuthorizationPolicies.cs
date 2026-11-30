@@ -15,6 +15,7 @@ public static class AuthorizationPolicies
     public const string Sandienstverantwortlicher = "Sandienstverantwortlicher";
     public const string Einsatzleitung = "Einsatzleitung";
     public const string Helfer = "Helfer";
+    public const string VeranstaltungStatusAendern = "VeranstaltungStatusAendern";
 
     public static IServiceCollection AddApplicationSecurity(this IServiceCollection services)
     {

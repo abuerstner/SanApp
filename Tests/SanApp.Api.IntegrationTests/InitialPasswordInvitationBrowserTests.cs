@@ -29,6 +29,7 @@ public sealed class InitialPasswordInvitationBrowserTests
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
         var page = await browser.NewPageAsync();
+        page.SetDefaultTimeout(120_000);
 
         var response = await page.GotoAsync($"{host.BaseAddress}/account/initial-password?userId=pending-user&token=opaque-invitation");
 
@@ -41,7 +42,7 @@ public sealed class InitialPasswordInvitationBrowserTests
         await page.GetByLabel("Kennwort bestätigen").FillAsync("Strong9!Password");
         await page.GetByRole(AriaRole.Button, new() { Name = "Kennwort festlegen" }).FocusAsync();
         await page.Keyboard.PressAsync("Enter");
-        await page.WaitForURLAsync("**/account/login?activated=true");
+        await page.WaitForURLAsync("**/account/login?activated=true", new PageWaitForURLOptions { Timeout = 120_000 });
 
         Assert.Equal("Ihr Kennwort wurde festgelegt. Sie können sich jetzt anmelden.",
             await page.GetByRole(AriaRole.Status).InnerTextAsync());

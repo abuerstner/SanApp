@@ -10,6 +10,7 @@ using SanApp.Infrastructure.Identity;
 using SanApp.Infrastructure.Migrations;
 using SanApp.Infrastructure.Persistence;
 using SanApp.Client.Services;
+using SanApp.Application.Events;
 using MudBlazor.Services;
 
 var authorizeMigrationRecovery = args.Contains("--authorize-migration-recovery", StringComparer.Ordinal);
@@ -31,6 +32,9 @@ builder.Services.AddScoped<IAuthorizationHandler, CurrentSecurityStampAuthorizat
 builder.Services.AddScoped<IAuthorizationHandler, CurrentRolesAuthorizationHandler>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<ApiClient>();
+builder.Services.AddScoped<UsersApi>();
+builder.Services.AddScoped<VeranstaltungenApi>();
+builder.Services.AddScoped<SessionDrafts>();
 
 // Add services to the container.
 builder.Services.AddMudServices();
@@ -96,6 +100,7 @@ app.UseHttpsRedirection();
 app.MapAntiforgeryTokenEndpoint();
 app.MapAccountEndpoints();
 app.MapUsersEndpoints();
+app.MapVeranstaltungEndpoints();
 app.MapSessionDraftEndpoints();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()

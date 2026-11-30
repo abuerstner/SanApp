@@ -196,6 +196,9 @@ public sealed class IdentityAndUsersTests
         Assert.Contains("default-src 'none'", Assert.Single(policies), StringComparison.Ordinal);
         Assert.DoesNotContain("<script", requestHtml, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Registrieren", requestHtml, StringComparison.Ordinal);
+        Assert.Contains("<label for=\"email\">E-Mail-Adresse</label>", requestHtml, StringComparison.Ordinal);
+        Assert.Contains("<input id=\"email\" name=\"email\" type=\"email\"", requestHtml, StringComparison.Ordinal);
+        Assert.Contains("<button type=\"submit\">Wiederherstellungslink anfordern</button>", requestHtml, StringComparison.Ordinal);
 
         Assert.True(requestPage.Headers.TryGetValues("Set-Cookie", out var setCookies));
         using var request = new HttpRequestMessage(HttpMethod.Post, "/account/forgot-password")
@@ -218,7 +221,9 @@ public sealed class IdentityAndUsersTests
         };
         invalidRequest.Headers.Add("Cookie", string.Join("; ", setCookies.Select(cookie => cookie.Split(';')[0])));
         using var invalidResponse = await client.SendAsync(invalidRequest, cancellationToken);
+        var invalidBody = await invalidResponse.Content.ReadAsStringAsync(cancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, invalidResponse.StatusCode);
+        Assert.Matches("<p role=\"alert\">[^<]+</p>", invalidBody);
         Assert.Null(app.Services.GetRequiredService<TestPasswordRecoveryService>().RequestedEmail);
 
         using var response = await client.SendAsync(request, cancellationToken);
@@ -244,6 +249,9 @@ public sealed class IdentityAndUsersTests
         var csrfToken = Regex.Match(html, "name=\\\"__RequestVerificationToken\\\" value=\\\"([^\\\"]+)\\\"").Groups[1].Value;
         Assert.Contains("name=\"userId\" value=\"user-1\"", html, StringComparison.Ordinal);
         Assert.Contains("name=\"token\" value=\"reset-secret\"", html, StringComparison.Ordinal);
+        Assert.Contains("<label for=\"password\">Neues Kennwort</label>", html, StringComparison.Ordinal);
+        Assert.Contains("<label for=\"confirmPassword\">Kennwort bestätigen</label>", html, StringComparison.Ordinal);
+        Assert.Contains("<button type=\"submit\">Kennwort zurücksetzen</button>", html, StringComparison.Ordinal);
         Assert.Equal("no-store", page.Headers.CacheControl?.ToString());
         Assert.True(page.Headers.TryGetValues("Set-Cookie", out var setCookies));
 
@@ -297,7 +305,23 @@ public sealed class IdentityAndUsersTests
         };
         invalidRequest.Headers.Add("X-Test-User", "admin");
         using var invalid = await client.SendAsync(invalidRequest, cancellationToken);
+        var invalidBody = await invalid.Content.ReadAsStringAsync(cancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.DoesNotContain("user@example.test", invalidBody, StringComparison.OrdinalIgnoreCase);
+
+        using var duplicateRequest = new HttpRequestMessage(HttpMethod.Post, "/api/admin/users")
+        {
+            Content = new StringContent("{\"vorgangskennung\":\"00000000-0000-0000-0000-000000000003\",\"email\":\" MEMBER@example.test \",\"roles\":[\"Einsatzleitung\"]}", Encoding.UTF8, "application/json")
+        };
+        duplicateRequest.Headers.Add("X-Test-User", "admin");
+        using var duplicate = await client.SendAsync(duplicateRequest, cancellationToken);
+        var duplicateBody = await duplicate.Content.ReadAsStringAsync(cancellationToken);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.DoesNotContain("MEMBER@example.test", duplicateBody, StringComparison.OrdinalIgnoreCase);
+        var existingMember = Assert.Single(await app.Services.GetRequiredService<InMemoryUserAdministration>()
+            .ListUsersAsync(cancellationToken), user => user.Id == "member");
+        Assert.Equal("member@example.test", existingMember.Email);
+        Assert.Equal([ApplicationRoles.Helfer], existingMember.Roles);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/admin/users")
         {
@@ -609,7 +633,8 @@ public sealed class IdentityAndUsersTests
         public Task<CreationOperationReservation> ReserveAsync(
             string type,
             Guid operationId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? requestFingerprint = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (operations.TryGetValue(operationId, out var existing))
@@ -662,7 +687,18 @@ public sealed class IdentityAndUsersTests
                 return Task.FromResult(ToUserStatus(existing) with { WasExisting = true });
             }
 
-            var user = new UserSummary(Guid.NewGuid().ToString(), email, roles.ToArray(), Guid.NewGuid().ToString("N"), false);
+            if (users.Values.Any(user => string.Equals(user.Email, email.Trim(), StringComparison.OrdinalIgnoreCase)))
+            {
+                var rejected = new CreationOperationStatus(
+                    CreationOperationTypes.User,
+                    operationId,
+                    CreationOperationState.Rejected,
+                    ErrorCode: "EMAIL_ALREADY_USED");
+                operations[operationId] = rejected;
+                return Task.FromResult(ToUserStatus(rejected));
+            }
+
+            var user = new UserSummary(Guid.NewGuid().ToString(), email.Trim(), roles.ToArray(), Guid.NewGuid().ToString("N"), false);
             users.Add(user.Id, user);
             var result = new CreationOperationStatus(
                 CreationOperationTypes.User,

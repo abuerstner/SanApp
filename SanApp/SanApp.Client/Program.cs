@@ -9,6 +9,7 @@ builder.Services.AddAuthorizationCore();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<ApiClient>();
 builder.Services.AddScoped<UsersApi>();
+builder.Services.AddScoped<VeranstaltungenApi>();
 builder.Services.AddScoped<SessionDrafts>();
 builder.Services.AddScoped<AuthenticationStateProvider, ApiAuthenticationStateProvider>();
 

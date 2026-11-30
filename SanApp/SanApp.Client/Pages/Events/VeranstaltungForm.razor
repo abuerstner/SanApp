@@ -1,0 +1,301 @@
+@page "/veranstaltungen/neu"
+@page "/veranstaltungen/bearbeiten/{Id:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Sandienstverantwortlicher")]
+@using System.Globalization
+@using Microsoft.JSInterop
+@using SanApp.Client.Services
+@inject VeranstaltungenApi VeranstaltungenApi
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id is null ? "Veranstaltung anlegen" : "Veranstaltung bearbeiten")</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium">
+    <MudText Typo="Typo.h4" id="event-form-heading">@(Id is null ? "Veranstaltung anlegen" : "Veranstaltung bearbeiten")</MudText>
+    <MudTextField T="string" Label="Name" @bind-Value="_name" Required="true" For="@(() => _name)" />
+    <MudTextField T="string" Label="Ort" @bind-Value="_location" Required="true" For="@(() => _location)" />
+    <MudTextField T="string" Label="Auftraggeber" @bind-Value="_organizer" Required="true" For="@(() => _organizer)" />
+
+    <label for="event-start">Beginn (Europe/Berlin)</label>
+    <InputDate TValue="DateTime?" Type="InputDateType.DateTimeLocal" id="event-start" class="form-control" @bind-Value="_startLocal" @bind-Value:after="UpdateTimeChoices" aria-describedby="event-start-help" />
+    <MudText id="event-start-help">Nicht existierende Zeitpunkte werden abgewiesen. Bei der Zeitumstellung wählen Sie die passende Zeitvariante.</MudText>
+    @if (_startOffsets.Count > 1)
+    {
+        <label for="event-start-offset">Sommer-/Winterzeit für den Beginn</label>
+        <select id="event-start-offset" @bind="_startOffset">
+            <option value="">Bitte auswählen</option>
+            @foreach (var offset in _startOffsets)
+            {
+                <option value="@OffsetText(offset)">@OffsetLabel(offset)</option>
+            }
+        </select>
+    }
+
+    <label for="event-end">Ende (Europe/Berlin)</label>
+    <InputDate TValue="DateTime?" Type="InputDateType.DateTimeLocal" id="event-end" class="form-control" @bind-Value="_endLocal" @bind-Value:after="UpdateTimeChoices" aria-describedby="event-end-help" />
+    <MudText id="event-end-help">Das Ende muss nach dem Beginn liegen.</MudText>
+    @if (_endOffsets.Count > 1)
+    {
+        <label for="event-end-offset">Sommer-/Winterzeit für das Ende</label>
+        <select id="event-end-offset" @bind="_endOffset">
+            <option value="">Bitte auswählen</option>
+            @foreach (var offset in _endOffsets)
+            {
+                <option value="@OffsetText(offset)">@OffsetLabel(offset)</option>
+            }
+        </select>
+    }
+
+    @if (_error is not null)
+    {
+        <div role="alert" aria-live="polite"><MudAlert Severity="Severity.Error">@_error</MudAlert></div>
+        @if (_hasConflict && Id is not null)
+        {
+            <MudButton Variant="Variant.Outlined" OnClick="ReloadEventAsync">Aktuellen Stand neu laden</MudButton>
+        }
+    }
+    @if (_operationId is not null)
+    {
+        <div role="status" aria-live="polite"><MudAlert Severity="Severity.Info">Vorgangskennung: @_operationId – @_operationStatus</MudAlert></div>
+        <MudButton Variant="Variant.Outlined" Disabled="_isChecking" OnClick="CheckStatusAsync">Anlagevorgang prüfen</MudButton>
+    }
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_isSaving" OnClick="SaveAsync">
+        @(_isSaving ? "Wird gespeichert …" : "Speichern")
+    </MudButton>
+    <MudButton Href="/veranstaltungen" Variant="Variant.Text">Abbrechen</MudButton>
+</MudContainer>
+
+@code {
+    private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+    [Parameter] public Guid? Id { get; set; }
+
+    private string _name = string.Empty;
+    private string _location = string.Empty;
+    private string _organizer = string.Empty;
+    private DateTime? _startLocal;
+    private DateTime? _endLocal;
+    private string _version = string.Empty;
+    private string _startOffset = string.Empty;
+    private string _endOffset = string.Empty;
+    private IReadOnlyList<TimeSpan> _startOffsets = [];
+    private IReadOnlyList<TimeSpan> _endOffsets = [];
+    private string? _error;
+    private bool _hasConflict;
+    private Guid? _operationId;
+    private string _operationStatus = "Status unklar";
+    private bool _isSaving;
+    private bool _isChecking;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Id is not Guid id)
+        {
+            return;
+        }
+
+        var eventItem = await VeranstaltungenApi.GetAsync(id);
+        if (eventItem is null)
+        {
+            Navigation.NavigateTo("/veranstaltungen");
+            return;
+        }
+
+        _name = eventItem.Name;
+        _location = eventItem.Ort;
+        _organizer = eventItem.Auftraggeber;
+        _startLocal = DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(eventItem.Startzeitpunkt, Berlin).DateTime, DateTimeKind.Unspecified);
+        _endLocal = DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(eventItem.Endzeitpunkt, Berlin).DateTime, DateTimeKind.Unspecified);
+        _version = eventItem.Version;
+        var startOffset = TimeZoneInfo.ConvertTime(eventItem.Startzeitpunkt, Berlin).Offset;
+        var endOffset = TimeZoneInfo.ConvertTime(eventItem.Endzeitpunkt, Berlin).Offset;
+        _startOffset = OffsetText(startOffset);
+        _endOffset = OffsetText(endOffset);
+        UpdateTimeChoices();
+    }
+
+    private void UpdateTimeChoices()
+    {
+        _startOffsets = GetOffsets(_startLocal);
+        _endOffsets = GetOffsets(_endLocal);
+        if (_startOffsets.Count < 2)
+        {
+            _startOffset = string.Empty;
+        }
+        else if (!_startOffsets.Any(offset => OffsetText(offset) == _startOffset))
+        {
+            _startOffset = string.Empty;
+        }
+
+        if (_endOffsets.Count < 2)
+        {
+            _endOffset = string.Empty;
+        }
+        else if (!_endOffsets.Any(offset => OffsetText(offset) == _endOffset))
+        {
+            _endOffset = string.Empty;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        _isSaving = true;
+        try
+        {
+            var start = ToBerlinInstant(_startLocal, _startOffset, "Beginn");
+            var end = ToBerlinInstant(_endLocal, _endOffset, "Ende");
+            _hasConflict = false;
+            if (Id is Guid id)
+            {
+                if (string.IsNullOrWhiteSpace(_version))
+                {
+                    _error = "Die Änderungsversion fehlt. Laden Sie die Veranstaltung erneut.";
+                    return;
+                }
+
+                await VeranstaltungenApi.UpdateAsync(id, new UpdateVeranstaltungRequest(
+                    _name, start, end, _location, _organizer, _version));
+                Navigation.NavigateTo($"/veranstaltungen/{id:D}");
+                return;
+            }
+
+            var operationId = Guid.NewGuid();
+            _operationId = operationId;
+            var result = await VeranstaltungenApi.CreateAsync(new CreateVeranstaltungRequest(
+                operationId, _name, start, end, _location, _organizer, "In Planung"));
+            _operationStatus = result.Vorgang.Zustand;
+            if (result.Vorgang.Zustand == "erfolgreich" && result.Veranstaltung is not null)
+            {
+                Navigation.NavigateTo($"/veranstaltungen/{result.Veranstaltung.Id:D}");
+            }
+            else
+            {
+                _error = "Das Ergebnis der Anlage ist noch nicht bestätigt. Prüfen Sie den Vorgang, bevor Sie erneut versuchen.";
+            }
+        }
+        catch (ApiProblemException exception)
+        {
+            _error = exception.Title;
+            _hasConflict = exception.StatusCode == System.Net.HttpStatusCode.Conflict && Id is not null;
+        }
+        catch (JSException)
+        {
+            _error = "Das Ergebnis der Anfrage ist unklar. Prüfen Sie den Vorgang, bevor Sie erneut versuchen.";
+        }
+        catch (TaskCanceledException)
+        {
+            _error = "Das Ergebnis der Anfrage ist unklar. Prüfen Sie den Vorgang, bevor Sie erneut versuchen.";
+        }
+        catch (FormatException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task ReloadEventAsync()
+    {
+        if (Id is not Guid id)
+        {
+            return;
+        }
+
+        var eventItem = await VeranstaltungenApi.GetAsync(id);
+        if (eventItem is null)
+        {
+            _error = "Die Veranstaltung ist nicht mehr verfügbar.";
+            return;
+        }
+
+        _name = eventItem.Name;
+        _location = eventItem.Ort;
+        _organizer = eventItem.Auftraggeber;
+        _startLocal = DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(eventItem.Startzeitpunkt, Berlin).DateTime, DateTimeKind.Unspecified);
+        _endLocal = DateTime.SpecifyKind(TimeZoneInfo.ConvertTime(eventItem.Endzeitpunkt, Berlin).DateTime, DateTimeKind.Unspecified);
+        _version = eventItem.Version;
+        _startOffset = OffsetText(TimeZoneInfo.ConvertTime(eventItem.Startzeitpunkt, Berlin).Offset);
+        _endOffset = OffsetText(TimeZoneInfo.ConvertTime(eventItem.Endzeitpunkt, Berlin).Offset);
+        UpdateTimeChoices();
+        _error = null;
+        _hasConflict = false;
+    }
+
+    private async Task CheckStatusAsync()
+    {
+        if (_operationId is not Guid operationId)
+        {
+            return;
+        }
+
+        _isChecking = true;
+        try
+        {
+            var status = await VeranstaltungenApi.GetCreationStatusAsync(operationId);
+            _operationStatus = status.Zustand switch
+            {
+                "inBearbeitung" => "In Bearbeitung",
+                "erfolgreich" => "Erfolgreich",
+                "abgelehnt" => "Abgelehnt",
+                "geloescht" => "Gelöscht",
+                _ => "Status unklar"
+            };
+            if (status.Zustand == "erfolgreich" && Guid.TryParse(status.RessourcenId, out var eventId))
+            {
+                Navigation.NavigateTo($"/veranstaltungen/{eventId:D}");
+            }
+        }
+        catch (ApiProblemException exception)
+        {
+            _error = exception.Title;
+        }
+        catch (JSException)
+        {
+            _operationStatus = "Status unklar";
+        }
+        catch (TaskCanceledException)
+        {
+            _operationStatus = "Status unklar";
+        }
+        finally
+        {
+            _isChecking = false;
+        }
+    }
+
+    private static DateTimeOffset ToBerlinInstant(DateTime? value, string selectedOffset, string field)
+    {
+        if (value is null)
+        {
+            throw new FormatException($"Geben Sie für {field} ein gültiges Datum und eine Uhrzeit ein.");
+        }
+
+        var local = DateTime.SpecifyKind(value.Value, DateTimeKind.Unspecified);
+        if (Berlin.IsInvalidTime(local))
+        {
+            throw new FormatException($"Die angegebene Zeit für {field} existiert in Europe/Berlin nicht.");
+        }
+
+        var offset = Berlin.IsAmbiguousTime(local)
+            ? TimeSpan.TryParse(selectedOffset, CultureInfo.InvariantCulture, out var choice)
+                ? choice
+                : throw new FormatException($"Wählen Sie für {field} die Sommer- oder Winterzeit aus.")
+            : Berlin.GetUtcOffset(local);
+        return new DateTimeOffset(local, offset);
+    }
+
+    private static IReadOnlyList<TimeSpan> GetOffsets(DateTime? value)
+    {
+        if (value is null)
+        {
+            return [];
+        }
+
+        var local = DateTime.SpecifyKind(value.Value, DateTimeKind.Unspecified);
+        return Berlin.IsAmbiguousTime(local) ? Berlin.GetAmbiguousTimeOffsets(local) : [];
+    }
+
+    private static string OffsetText(TimeSpan value) => value.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
+    private static string OffsetLabel(TimeSpan value) => value == TimeSpan.FromHours(2) ? "Sommerzeit (UTC+02:00)" : "Winterzeit (UTC+01:00)";
+}

@@ -6,8 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SanApp.Application.Drafts;
+using SanApp.Application.Events;
 using SanApp.Application.Operations;
 using SanApp.Application.Users;
+using SanApp.Domain.Events;
 using SanApp.Infrastructure.Identity;
 using SanApp.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
@@ -60,7 +62,30 @@ public sealed class DraftStoreTests
             userManager,
             accessor,
             clock,
-            Options.Create(new IdentityOptions()));
+            Options.Create(new IdentityOptions()),
+            new VeranstaltungRepository(context));
+        var eventItem = Veranstaltung.Create(
+            "Training",
+            new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 1, 2, 11, 0, 0, TimeSpan.Zero),
+            "Berlin",
+            "SanApp");
+        context.Veranstaltungen.Add(eventItem);
+        await context.SaveChangesAsync(cancellationToken);
+
+        var eventDraft = await drafts.CreateAsync(DraftFormTypes.EventEdit, eventItem.Id.ToString("D"), cancellationToken);
+        Assert.NotNull(await drafts.GetAsync(eventDraft.Draft.Id, cancellationToken));
+        eventItem.AendereStatus(VeranstaltungStatus.Geplant, eventItem.Version);
+        await context.SaveChangesAsync(cancellationToken);
+        Assert.NotNull(await drafts.GetAsync(eventDraft.Draft.Id, cancellationToken));
+        eventItem.AendereStatus(VeranstaltungStatus.Aktiv, eventItem.Version);
+        await context.SaveChangesAsync(cancellationToken);
+        var lockedEventDraft = await Assert.ThrowsAsync<DraftConflictException>(
+            () => drafts.GetAsync(eventDraft.Draft.Id, cancellationToken));
+        Assert.Equal("FORM_FORBIDDEN", lockedEventDraft.Code);
+        await Assert.ThrowsAsync<DraftConflictException>(() => drafts.CreateAsync(
+            DraftFormTypes.EventEdit, Guid.NewGuid().ToString("D"), cancellationToken));
+
         var created = await drafts.CreateAsync(DraftFormTypes.EventCreate, null, cancellationToken);
         Assert.Null((await drafts.GetAsync(created.Draft.Id, cancellationToken))!.Fields.Name);
 
@@ -137,10 +162,14 @@ public sealed class DraftStoreTests
         var secondAttempt = Guid.NewGuid();
         await using var firstSwitchScope = provider.CreateAsyncScope();
         await using var secondSwitchScope = provider.CreateAsyncScope();
-        var firstSwitch = new DraftStore(firstSwitchScope.ServiceProvider.GetRequiredService<SanAppDbContext>(),
-            firstSwitchScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock, Options.Create(new IdentityOptions()));
-        var secondSwitch = new DraftStore(secondSwitchScope.ServiceProvider.GetRequiredService<SanAppDbContext>(),
-            secondSwitchScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock, Options.Create(new IdentityOptions()));
+        var firstSwitchContext = firstSwitchScope.ServiceProvider.GetRequiredService<SanAppDbContext>();
+        var firstSwitch = new DraftStore(firstSwitchContext,
+            firstSwitchScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock,
+            Options.Create(new IdentityOptions()), new VeranstaltungRepository(firstSwitchContext));
+        var secondSwitchContext = secondSwitchScope.ServiceProvider.GetRequiredService<SanAppDbContext>();
+        var secondSwitch = new DraftStore(secondSwitchContext,
+            secondSwitchScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock,
+            Options.Create(new IdentityOptions()), new VeranstaltungRepository(secondSwitchContext));
         var switchResults = await Task.WhenAll(
             firstSwitch.DeleteForAccountSwitchAsync(owner.Id, other.Id, contested.Draft.Id, contested.DeleteCapability, firstAttempt, cancellationToken),
             secondSwitch.DeleteForAccountSwitchAsync(owner.Id, alternate.Id, contested.Draft.Id, contested.DeleteCapability, secondAttempt, cancellationToken));
@@ -149,8 +178,10 @@ public sealed class DraftStoreTests
         var winningTarget = switchResults[0] == AccountSwitchDraftResult.Deleted ? other.Id : alternate.Id;
         var winningAttempt = switchResults[0] == AccountSwitchDraftResult.Deleted ? firstAttempt : secondAttempt;
         await using var verificationScope = provider.CreateAsyncScope();
-        var verification = new DraftStore(verificationScope.ServiceProvider.GetRequiredService<SanAppDbContext>(),
-            verificationScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock, Options.Create(new IdentityOptions()));
+        var verificationContext = verificationScope.ServiceProvider.GetRequiredService<SanAppDbContext>();
+        var verification = new DraftStore(verificationContext,
+            verificationScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock,
+            Options.Create(new IdentityOptions()), new VeranstaltungRepository(verificationContext));
         Assert.Equal(AccountSwitchDraftResult.Deleted, await verification.DeleteForAccountSwitchAsync(
             owner.Id, winningTarget, contested.Draft.Id, contested.DeleteCapability, winningAttempt, cancellationToken));
         var contestedReceipt = await verificationScope.ServiceProvider.GetRequiredService<SanAppDbContext>().FormDrafts
@@ -228,10 +259,14 @@ public sealed class DraftStoreTests
         Assert.Equal(UserCreationState.Succeeded, secondCreation.State);
         await using var firstAckScope = provider.CreateAsyncScope();
         await using var secondAckScope = provider.CreateAsyncScope();
-        var firstAck = new DraftStore(firstAckScope.ServiceProvider.GetRequiredService<SanAppDbContext>(),
-            firstAckScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock, Options.Create(new IdentityOptions()));
-        var secondAck = new DraftStore(secondAckScope.ServiceProvider.GetRequiredService<SanAppDbContext>(),
-            secondAckScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock, Options.Create(new IdentityOptions()));
+        var firstAckContext = firstAckScope.ServiceProvider.GetRequiredService<SanAppDbContext>();
+        var firstAck = new DraftStore(firstAckContext,
+            firstAckScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock,
+            Options.Create(new IdentityOptions()), new VeranstaltungRepository(firstAckContext));
+        var secondAckContext = secondAckScope.ServiceProvider.GetRequiredService<SanAppDbContext>();
+        var secondAck = new DraftStore(secondAckContext,
+            secondAckScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), accessor, clock,
+            Options.Create(new IdentityOptions()), new VeranstaltungRepository(secondAckContext));
         var acknowledgementResults = await Task.WhenAll(
             firstAck.AcknowledgeAsync(userDraft.Draft.Id, laterDraft.Version, secondOperation, cancellationToken),
             secondAck.AcknowledgeAsync(userDraft.Draft.Id, laterDraft.Version, secondOperation, cancellationToken));
@@ -274,9 +309,12 @@ public sealed class DraftStoreTests
         await using var staleScope = provider.CreateAsyncScope();
         var staleContext = staleScope.ServiceProvider.GetRequiredService<SanAppDbContext>();
         var staleDraft = await staleContext.FormDrafts.SingleAsync(item => item.Id == cleanupDraft.Draft.Id, cancellationToken);
-        clock.Advance(TimeSpan.FromHours(1));
+        clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(5));
         var cleanup = new DraftCleanupService(provider.GetRequiredService<IServiceScopeFactory>(), clock, NullLogger<DraftCleanupService>.Instance);
-        await cleanup.RunOnceAsync(cancellationToken);
+        var cleanupResult = await cleanup.RunOnceAsync(cancellationToken);
+        Assert.True(cleanupResult.ExpiredDraftCount >= 1);
+        Assert.True(cleanupResult.OverdueDraftCount >= 1);
+        Assert.Equal(cleanupResult.ExpiredDraftCount, cleanupResult.ReceiptsCreatedCount);
         staleDraft.Name = "must not be restored";
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleContext.SaveChangesAsync(cancellationToken));
         var receipt = await context.FormDrafts.AsNoTracking().SingleAsync(item => item.Id == cleanupDraft.Draft.Id, cancellationToken);

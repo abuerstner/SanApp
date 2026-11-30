@@ -5,6 +5,7 @@ using Npgsql;
 using Microsoft.AspNetCore.Identity;
 using SanApp.Application.Identity;
 using SanApp.Application.Drafts;
+using SanApp.Application.Events;
 using SanApp.Application.Operations;
 using SanApp.Application.Users;
 using SanApp.Infrastructure.Identity;
@@ -35,6 +36,7 @@ public static class DependencyInjection
         services.AddDbContext<SanAppDbContext>(options => options.UseNpgsql(applicationConnectionString));
         services.AddHttpContextAccessor();
         services.AddScoped<IDraftStore, DraftStore>();
+        services.AddScoped<IVeranstaltungRepository, VeranstaltungRepository>();
         services.AddScoped<ICreationOperationStore, CreationOperationStore>();
         services.AddHostedService<DraftCleanupService>();
         services.AddScoped<IUserAdministration, UserAdministration>();

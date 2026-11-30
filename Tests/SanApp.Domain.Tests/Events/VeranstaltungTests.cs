@@ -20,6 +20,25 @@ public sealed class VeranstaltungTests
         Assert.Equal(VeranstaltungStatus.InPlanung, eventItem.Status);
     }
 
+    [Fact]
+    public void CreateAndUpdateNormalizeOffsetsToUtc()
+    {
+        var start = new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.FromHours(2));
+        var end = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.FromHours(2));
+        var eventItem = Veranstaltung.Create("Dienst", start, end, "Berlin", "Auftraggeber");
+
+        Assert.Equal(TimeSpan.Zero, eventItem.Startzeitpunkt.Offset);
+        Assert.Equal(start.UtcDateTime, eventItem.Startzeitpunkt.UtcDateTime);
+        Assert.Equal(TimeSpan.Zero, eventItem.Endzeitpunkt.Offset);
+        Assert.Equal(end.UtcDateTime, eventItem.Endzeitpunkt.UtcDateTime);
+
+        var version = eventItem.Version;
+        eventItem.AendereDaten("Aktualisiert", start.AddDays(1), end.AddDays(1), "Bonn", "Auftraggeber", version);
+
+        Assert.Equal(TimeSpan.Zero, eventItem.Startzeitpunkt.Offset);
+        Assert.Equal(TimeSpan.Zero, eventItem.Endzeitpunkt.Offset);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

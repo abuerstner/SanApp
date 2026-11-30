@@ -20,6 +20,7 @@ using Moq;
 using SanApp.Api;
 using SanApp.Application;
 using SanApp.Application.Drafts;
+using SanApp.Application.Events;
 using SanApp.Application.Users;
 using SanApp.Infrastructure.Identity;
 using SanApp.Infrastructure.Persistence;
@@ -693,6 +694,7 @@ public sealed class SessionRecoveryTests
             {
                 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
                 builder.Services.AddDbContext<SanAppDbContext>(options => options.UseNpgsql(connectionString));
+                builder.Services.AddScoped<IVeranstaltungRepository, VeranstaltungRepository>();
                 builder.Services.AddIdentityCore<ApplicationUser>()
                     .AddRoles<IdentityRole>()
                     .AddEntityFrameworkStores<SanAppDbContext>();

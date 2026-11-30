@@ -17,23 +17,27 @@
                 </NavLink>
             </div>
 
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="counter">
-                    <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Counter
-                </NavLink>
-            </div>
-
-            <div class="nav-item px-3">
-                <NavLink class="nav-link" href="weather">
-                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
-                </NavLink>
-            </div>
+            <AuthorizeView Roles="Administrator,Sandienstverantwortlicher,Einsatzleitung,Helfer">
+                <Authorized>
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="veranstaltungen">Veranstaltungen</NavLink>
+                    </div>
+                </Authorized>
+            </AuthorizeView>
 
             <AuthorizeView Roles="Administrator">
                 <Authorized>
                     <div class="nav-item px-3">
                         <NavLink class="nav-link" href="users">Benutzerverwaltung</NavLink>
                     </div>
+                </Authorized>
+            </AuthorizeView>
+
+            <AuthorizeView>
+                <Authorized>
+                    <div class="nav-item px-3"><span class="nav-link" aria-disabled="true">Personalverwaltung (nicht verfügbar)</span></div>
+                    <div class="nav-item px-3"><span class="nav-link" aria-disabled="true">Material- und Fahrzeugverwaltung (nicht verfügbar)</span></div>
+                    <div class="nav-item px-3"><span class="nav-link" aria-disabled="true">Bedarfsplanung (nicht verfügbar)</span></div>
                 </Authorized>
             </AuthorizeView>
 

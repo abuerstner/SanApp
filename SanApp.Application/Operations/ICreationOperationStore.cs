@@ -5,7 +5,8 @@ public interface ICreationOperationStore
     Task<CreationOperationReservation> ReserveAsync(
         string type,
         Guid operationId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        string? requestFingerprint = null);
 
     Task<CreationOperationStatus?> GetAsync(
         string type,

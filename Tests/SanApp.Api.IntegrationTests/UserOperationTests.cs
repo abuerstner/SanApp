@@ -115,7 +115,11 @@ public sealed class UserOperationTests
             operationId,
             new CreationOperationStatus(CreationOperationTypes.User, operationId, CreationOperationState.InProgress));
 
-        public Task<CreationOperationReservation> ReserveAsync(string type, Guid operationId, CancellationToken cancellationToken)
+        public Task<CreationOperationReservation> ReserveAsync(
+            string type,
+            Guid operationId,
+            CancellationToken cancellationToken,
+            string? requestFingerprint = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ReservationCount++;

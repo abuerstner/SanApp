@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SanApp.Application.Drafts;
+using SanApp.Application.Events;
 using SanApp.Application.Users;
 using SanApp.Infrastructure.Identity;
 
@@ -17,7 +18,8 @@ public sealed class DraftStore(
     UserManager<ApplicationUser> users,
     IHttpContextAccessor httpContextAccessor,
     TimeProvider timeProvider,
-    IOptions<IdentityOptions> identityOptions) : IDraftStore
+    IOptions<IdentityOptions> identityOptions,
+    IVeranstaltungRepository veranstaltungen) : IDraftStore
 {
     private static readonly TimeSpan DraftLifetime = TimeSpan.FromHours(1);
     private static readonly TimeSpan DeletionReceiptLifetime = TimeSpan.FromMinutes(5);
@@ -25,7 +27,7 @@ public sealed class DraftStore(
     public async Task<CreatedDraft> CreateAsync(string formType, string? targetId, CancellationToken cancellationToken)
     {
         var owner = await GetCurrentUserAsync(cancellationToken);
-        await EnsureCanUseFormAsync(owner, formType, targetId);
+        await EnsureCanUseFormAsync(owner, formType, targetId, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
         var capability = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -59,7 +61,7 @@ public sealed class DraftStore(
         {
             if (draft.IsExpirationReceipt && draft.ExpiresAtUtc > now)
             {
-                await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId);
+                await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId, cancellationToken);
                 throw new DraftConflictException("DRAFT_EXPIRED");
             }
 
@@ -70,7 +72,7 @@ public sealed class DraftStore(
         {
             if (await ExpireAsync(draft, cancellationToken))
             {
-                await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId);
+                await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId, cancellationToken);
                 throw new DraftConflictException("DRAFT_EXPIRED");
             }
 
@@ -79,19 +81,19 @@ public sealed class DraftStore(
                 .SingleOrDefaultAsync(item => item.Id == id && item.OwnerUserId == owner.Id, cancellationToken);
             if (latest?.DeletedAtUtc is not null && latest.IsExpirationReceipt && latest.ExpiresAtUtc > now)
             {
-                await EnsureCanUseFormAsync(owner, latest.FormType, latest.TargetId);
+                await EnsureCanUseFormAsync(owner, latest.FormType, latest.TargetId, cancellationToken);
                 throw new DraftConflictException("DRAFT_EXPIRED");
             }
             if (latest is not null && latest.DeletedAtUtc is null && latest.ExpiresAtUtc > now)
             {
-                await EnsureCanUseFormAsync(owner, latest.FormType, latest.TargetId);
+                await EnsureCanUseFormAsync(owner, latest.FormType, latest.TargetId, cancellationToken);
                 return ToSnapshot(latest);
             }
 
             return null;
         }
 
-        await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId);
+        await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId, cancellationToken);
         return ToSnapshot(draft);
     }
 
@@ -115,7 +117,7 @@ public sealed class DraftStore(
             throw new DraftConflictException("DRAFT_EXPIRED");
         }
 
-        await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId);
+        await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId, cancellationToken);
         if (!string.Equals(draft.Version, version, StringComparison.Ordinal))
         {
             throw new DraftConflictException("STALE_DRAFT_VERSION");
@@ -148,7 +150,7 @@ public sealed class DraftStore(
 
         if (draft.DeletedAtUtc is null)
         {
-            await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId);
+            await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId, cancellationToken);
             await DeleteContentAsync(draft, timeProvider.GetUtcNow(), cancellationToken);
         }
 
@@ -174,7 +176,7 @@ public sealed class DraftStore(
             throw new DraftConflictException("CREATION_SUCCESS_NOT_PROVEN");
         }
 
-        await EnsureCanUseFormAsync(owner, DraftFormTypes.UserCreate, null);
+        await EnsureCanUseFormAsync(owner, DraftFormTypes.UserCreate, null, cancellationToken);
         if (operation.DraftAcknowledgementDeleted is bool previous)
         {
             if (operation.DraftAcknowledgementExpiresAtUtc <= now)
@@ -196,7 +198,7 @@ public sealed class DraftStore(
         {
             throw new DraftConflictException("DRAFT_EXPIRED");
         }
-        await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId);
+        await EnsureCanUseFormAsync(owner, draft.FormType, draft.TargetId, cancellationToken);
 
         var deleted = string.Equals(draft.Version, version, StringComparison.Ordinal);
         operation.DraftAcknowledgementDeleted = deleted;
@@ -376,16 +378,14 @@ public sealed class DraftStore(
         return user;
     }
 
-    private async Task EnsureCanUseFormAsync(ApplicationUser user, string formType, string? targetId)
+    private async Task EnsureCanUseFormAsync(
+        ApplicationUser user,
+        string formType,
+        string? targetId,
+        CancellationToken cancellationToken)
     {
         if (!DraftFormTypes.All.Contains(formType))
         {
-            throw new DraftConflictException("DRAFT_NOT_FOUND");
-        }
-
-        if (formType == DraftFormTypes.EventEdit)
-        {
-            // Fail closed until event persistence and its target-level authorization are available.
             throw new DraftConflictException("DRAFT_NOT_FOUND");
         }
 
@@ -393,6 +393,32 @@ public sealed class DraftStore(
         if (formType == DraftFormTypes.UserCreate)
         {
             if (targetId is not null || !roleNames.Contains(ApplicationRoles.Administrator, StringComparer.Ordinal))
+            {
+                throw new DraftConflictException("FORM_FORBIDDEN");
+            }
+
+            return;
+        }
+
+        if (formType == DraftFormTypes.EventEdit)
+        {
+            if (!roleNames.Contains(ApplicationRoles.Sandienstverantwortlicher, StringComparer.Ordinal))
+            {
+                throw new DraftConflictException("FORM_FORBIDDEN");
+            }
+
+            if (!Guid.TryParse(targetId, out var eventId) || eventId == Guid.Empty)
+            {
+                throw new DraftConflictException("DRAFT_NOT_FOUND");
+            }
+
+            var eventItem = await veranstaltungen.GetByIdAsync(eventId, cancellationToken);
+            if (eventItem is null)
+            {
+                throw new DraftConflictException("DRAFT_NOT_FOUND");
+            }
+
+            if (eventItem.Status is not ("In Planung" or "Geplant"))
             {
                 throw new DraftConflictException("FORM_FORBIDDEN");
             }

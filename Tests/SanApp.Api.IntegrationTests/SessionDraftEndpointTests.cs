@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
@@ -24,7 +25,8 @@ public sealed class SessionDraftEndpointTests
     public async Task DraftEndpointsRequireAuthenticationAndEnforceOwnerAndVersionBoundaries()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var app = await CreateApplicationAsync(cancellationToken);
+        var logCapture = new EndpointLogCapture();
+        await using var app = await CreateApplicationAsync(cancellationToken, logCapture);
         var client = app.GetTestClient();
         var draftStore = app.Services.GetRequiredService<EndpointDraftStore>();
 
@@ -54,6 +56,17 @@ public sealed class SessionDraftEndpointTests
                 Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
             }
         }
+
+        using var deniedCreateRequest = new HttpRequestMessage(HttpMethod.Post, "/api/formularentwuerfe")
+        {
+            Content = JsonContent("{\"formType\":\"veranstaltung-erstellen\",\"targetId\":null}")
+        };
+        deniedCreateRequest.Headers.Add("X-Test-User", "owner");
+        deniedCreateRequest.Headers.Add("X-Test-Role", "Helfer");
+        using var deniedCreate = await client.SendAsync(deniedCreateRequest, cancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, deniedCreate.StatusCode);
+        using var deniedCreateProblem = JsonDocument.Parse(await deniedCreate.Content.ReadAsStringAsync(cancellationToken));
+        Assert.Equal("FORM_FORBIDDEN", deniedCreateProblem.RootElement.GetProperty("errorCode").GetString());
 
         using var createRequest = new HttpRequestMessage(HttpMethod.Post, "/api/formularentwuerfe")
         {
@@ -91,6 +104,14 @@ public sealed class SessionDraftEndpointTests
         using var loadedDraft = await client.SendAsync(ownerGet, cancellationToken);
         Assert.Equal(HttpStatusCode.OK, loadedDraft.StatusCode);
 
+        using var deniedRoleGet = new HttpRequestMessage(HttpMethod.Get, $"/api/formularentwuerfe/{draftId:D}");
+        deniedRoleGet.Headers.Add("X-Test-User", "owner");
+        deniedRoleGet.Headers.Add("X-Test-Role", "Helfer");
+        using var deniedRole = await client.SendAsync(deniedRoleGet, cancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, deniedRole.StatusCode);
+        using var deniedRoleProblem = JsonDocument.Parse(await deniedRole.Content.ReadAsStringAsync(cancellationToken));
+        Assert.Equal("FORM_FORBIDDEN", deniedRoleProblem.RootElement.GetProperty("errorCode").GetString());
+
         var expiredDraftId = draftStore.SeedExpired();
         using var expiredRequest = new HttpRequestMessage(HttpMethod.Get, $"/api/formularentwuerfe/{expiredDraftId:D}");
         expiredRequest.Headers.Add("X-Test-User", "owner");
@@ -99,14 +120,17 @@ public sealed class SessionDraftEndpointTests
         using var expiredProblem = JsonDocument.Parse(await expiredResponse.Content.ReadAsStringAsync(cancellationToken));
         Assert.Equal("DRAFT_EXPIRED", expiredProblem.RootElement.GetProperty("errorCode").GetString());
 
+        const string unsupportedCredential = "SensitiveDraftPassword9!";
         using var updateRequest = new HttpRequestMessage(HttpMethod.Put, $"/api/formularentwuerfe/{draftId:D}")
         {
-            Content = JsonContent("{\"version\":\"v1\",\"fields\":{\"name\":\"Training\",\"location\":\"Berlin\"}}")
+            Content = JsonContent("{\"version\":\"v1\",\"fields\":{\"name\":\"Training\",\"location\":\"Berlin\",\"password\":\"SensitiveDraftPassword9!\"}}")
         };
         updateRequest.Headers.Add("X-Test-User", "owner");
         using var updated = await client.SendAsync(updateRequest, cancellationToken);
+        var updatedBody = await updated.Content.ReadAsStringAsync(cancellationToken);
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
-        using var updatedJson = JsonDocument.Parse(await updated.Content.ReadAsStringAsync(cancellationToken));
+        Assert.DoesNotContain(unsupportedCredential, updatedBody, StringComparison.Ordinal);
+        using var updatedJson = JsonDocument.Parse(updatedBody);
         var newVersion = updatedJson.RootElement.GetProperty("version").GetString();
         Assert.NotEqual("v1", newVersion);
 
@@ -156,13 +180,15 @@ public sealed class SessionDraftEndpointTests
         deleteRequest.Headers.Add("X-Test-User", "owner");
         using var deleted = await client.SendAsync(deleteRequest, cancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        Assert.DoesNotContain(unsupportedCredential, string.Join(Environment.NewLine, logCapture.Messages), StringComparison.Ordinal);
     }
 
     private static StringContent JsonContent(string json) => new(json, Encoding.UTF8, "application/json");
 
-    private static async Task<WebApplication> CreateApplicationAsync(CancellationToken cancellationToken)
+    private static async Task<WebApplication> CreateApplicationAsync(CancellationToken cancellationToken, EndpointLogCapture logCapture)
     {
         var builder = WebApplication.CreateBuilder();
+        builder.Logging.AddProvider(logCapture);
         builder.WebHost.UseTestServer();
         builder.Services.AddApplication();
         builder.Services.AddHttpContextAccessor();
@@ -197,6 +223,7 @@ public sealed class SessionDraftEndpointTests
         public Task<CreatedDraft> CreateAsync(string formType, string? targetId, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            EnsurePermission(formType);
             var draft = new DraftSnapshot(
                 Guid.NewGuid(), formType, targetId, "v1", DateTimeOffset.UtcNow,
                 DateTimeOffset.UtcNow.AddHours(1), new DraftFields(null, null, null, null, null, null, null));
@@ -210,6 +237,10 @@ public sealed class SessionDraftEndpointTests
         public Task<DraftSnapshot?> GetAsync(Guid id, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (owners.GetValueOrDefault(id) == CurrentUser && drafts.TryGetValue(id, out var ownedDraft))
+            {
+                EnsurePermission(ownedDraft.FormType);
+            }
             if (owners.GetValueOrDefault(id) == CurrentUser && expiredDrafts.Contains(id))
             {
                 throw new DraftConflictException("DRAFT_EXPIRED");
@@ -226,6 +257,7 @@ public sealed class SessionDraftEndpointTests
                 throw new DraftConflictException("DRAFT_NOT_FOUND");
             }
 
+            EnsurePermission(draft.FormType);
             if (draft.Version != version)
             {
                 throw new DraftConflictException("STALE_DRAFT_VERSION");
@@ -244,6 +276,10 @@ public sealed class SessionDraftEndpointTests
                 return Task.FromResult(false);
             }
 
+            if (drafts.TryGetValue(id, out var draft))
+            {
+                EnsurePermission(draft.FormType);
+            }
             drafts.Remove(id);
             owners.Remove(id);
             return Task.FromResult(true);
@@ -257,6 +293,10 @@ public sealed class SessionDraftEndpointTests
                 throw new DraftConflictException("DRAFT_NOT_FOUND");
             }
 
+            if (drafts.TryGetValue(id, out var draft))
+            {
+                EnsurePermission(draft.FormType);
+            }
             throw new DraftConflictException("CREATION_SUCCESS_NOT_PROVEN");
         }
 
@@ -273,7 +313,19 @@ public sealed class SessionDraftEndpointTests
 
         public string? GetOwner(Guid id) => owners.GetValueOrDefault(id);
 
+        private void EnsurePermission(string formType)
+        {
+            var requiredRole = formType == DraftFormTypes.UserCreate
+                ? SanApp.Application.Users.ApplicationRoles.Administrator
+                : SanApp.Application.Users.ApplicationRoles.Sandienstverantwortlicher;
+            if (CurrentRole != requiredRole)
+            {
+                throw new DraftConflictException("FORM_FORBIDDEN");
+            }
+        }
+
         private string CurrentUser => accessor.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        private string? CurrentRole => accessor.HttpContext?.User.FindFirstValue(ClaimTypes.Role);
     }
 
     private sealed class DraftAuthenticationHandler(
@@ -289,9 +341,34 @@ public sealed class SessionDraftEndpointTests
                 return Task.FromResult(AuthenticateResult.NoResult());
             }
 
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId.ToString())], Scheme.Name);
+            var role = Request.Headers.TryGetValue("X-Test-Role", out var requestedRole)
+                ? requestedRole.ToString()
+                : SanApp.Application.Users.ApplicationRoles.Sandienstverantwortlicher;
+            var identity = new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, userId.ToString()), new Claim(ClaimTypes.Role, role)],
+                Scheme.Name);
             var principal = new ClaimsPrincipal(identity);
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
+        }
+    }
+
+    private sealed class EndpointLogCapture : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<string> messages = new();
+        public IReadOnlyCollection<string> Messages => messages.ToArray();
+        public ILogger CreateLogger(string categoryName) => new CapturingLogger(messages);
+        public void Dispose() { }
+
+        private sealed class CapturingLogger(ConcurrentQueue<string> messages) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(
+                LogLevel logLevel,
+                EventId eventId,
+                TState state,
+                Exception? exception,
+                Func<TState, Exception?, string> formatter) => messages.Enqueue(formatter(state, exception));
         }
     }
 }
