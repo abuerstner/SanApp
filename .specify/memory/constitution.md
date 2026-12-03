@@ -1,72 +1,111 @@
+<!--
+Sync Impact Report
+- Version change: 3.0.0 -> 4.0.0 (MAJOR: incompatible restriction on the permitted test-mocking framework).
+- Modified principles: V. Qualität, Tests und verbindliche Guardrails (tests now require Moq exclusively).
+- Added sections: none.
+- Removed sections: none.
+- Follow-up TODOs: none.
+-->
 # SanApp Constitution
 
 ## Core Principles
 
-### I. Hosting- und Rendering-Strategie
-Interactive Auto ist der Standard-Interaktivitätsmodus und MUSS gezielt auf Seiten- und/oder
-Komponentenebene angewendet werden. Für Prerendering und Latenz gelten derzeit keine festen
-Grenzwerte; entsprechende Anforderungen MÜSSEN bei Bedarf in der jeweiligen Feature-Spec oder
-im technischen Plan festgelegt werden.
+### I. Zielplattform, Hosting und Observability
+Die Solution MUSS .NET 11 und eine Blazor Web App verwenden. Interaktive Komponenten MÜSSEN
+`@rendermode InteractiveServer` gezielt auf Komponentenebene setzen. Eine globale
+Interaktivität auf App- oder Routes-Ebene sowie andere Render-Modi sind untersagt. .NET Aspire
+MUSS strukturiertes Logging, Distributed Tracing und Telemetrie über alle Schichten hinweg
+integrieren, damit Abläufe schichtübergreifend beobachtbar sind.
 
-### II. Architektur, Schichten und Datenzugriff
-Die Solution MUSS Clean Architecture in Kombination mit Domain-Driven Design (DDD) umsetzen.
-Domain-Modelle und Aggregate, Application-Logik, Infrastructure und Präsentationsschicht
-MÜSSEN getrennt sein; Abhängigkeiten MÜSSEN ausschließlich nach innen zur Domain zeigen.
-Die Blazor-UI MUSS Datenoperationen ausschließlich über eine REST-API ausführen und DARF
-Persistenz- oder Infrastructure-Implementierungen nicht direkt aufrufen. API-Endpunkte und
-Anwendungsfälle MÜSSEN CQRS mit getrennten Commands für Schreibvorgänge und Queries für
-Lesevorgänge verwenden.
+### II. Clean Architecture, DDD und CQRS
+Die Solution MUSS die Schichten Domain, Application, Infrastructure und Web (oder UI) strikt
+trennen. Domain DARF keine äußeren Abhängigkeiten haben; Application DARF ausschließlich Domain
+referenzieren. Infrastructure und Web/UI MÜSSEN Application referenzieren und DÜRFEN Domain nur
+indirekt erreichen. Die Domain MUSS Fachlichkeit in gekapselten Entities, Value Objects,
+Aggregates, Domain Events und Domain Services ausdrücken; anämische Domänenmodelle sind zu
+vermeiden.
 
-### III. UI-State- und Komponentenstrategie
-State-Management-Techniken DÜRFEN abhängig von Komplexität und Aufgabenstellung eingesetzt
-werden; ihre Wahl MUSS zum Anwendungsfall verhältnismäßig sein. MudBlazor ist das verbindliche
-UI-Komponenten-Framework. Oberflächen, Formulare, Dialoge und Layouts MÜSSEN primär mit
-MudBlazor-Komponenten und dessen Theming-System umgesetzt werden. Interaktive Bedienelemente
-MÜSSEN per Tastatur nutzbar sein und aussagekräftige Beschriftungen und Semantik bereitstellen.
+CQRS MUSS schreibende Commands und lesende Queries in Application strikt trennen. Cortex.Mediator
+Version 3.1.2 MUSS Commands, Queries und Domain-/Notification-Events dispatchen; seine
+Pipeline-Behaviors MÜSSEN Querschnittsaufgaben wie FluentValidation und strukturiertes Logging
+umsetzen. Blazor-Komponenten MÜSSEN Mediator oder Application-Services direkt aufrufen. Ein
+künstlicher REST-API-Layer zwischen Blazor-UI und Application ist untersagt.
 
-### IV. Code-Qualität, Testing und Fehlerbehandlung
-xUnit ist das verbindliche Test-Framework und Moq das verbindliche Mocking-Framework. Alle
-Domain-Aggregate und CQRS-Handler MÜSSEN Unit-Tests für den Happy Path, relevante Edge Cases
-und Fehlerbehandlungen besitzen. Alle API-Endpunkte MÜSSEN durch Integrationstests abgesichert
-sein. GUI-Komponenten MÜSSEN mit bUnit auf Normalfälle, Grenzfälle und Fehlerzustände getestet
-werden. FluentValidation MUSS für die Validierung von Commands, Requests und Formulareingaben
-verwendet werden. API-Fehler MÜSSEN als standardisierte ProblemDetails nach RFC 9457 / RFC 7807
-zurückgegeben und vom Client ausgewertet werden. Änderungen MÜSSEN dem Repository-Muster folgen,
-Nullable-Analyse erhalten und vor Abschluss erfolgreich gebaut sowie mit den relevanten Tests
-verifiziert werden. Nicht automatisierbare Prüfungen MÜSSEN als solche ausgewiesen und manuell
-verifiziert werden.
+### III. UI, State, Validierung und Fehlerbehandlung
+MudBlazor ist das ausschließliche UI-Framework für Layouts, Formulare, Dialoge, Tabellen und
+sonstige UI-Komponenten. Lokaler und hierarchischer Komponenten-State MUSS über Cascading
+Parameters, seitenübergreifender State über scoped State-Services verwaltet werden. Kritischer
+State MUSS gegen Pausen, Circuit-Unterbrechungen und Reconnects von InteractiveServer mit
+`[PersistentState]` abgesichert werden.
 
-### V. Authentifizierung und Autorisierung
-Authentifizierung und Autorisierung MÜSSEN ASP.NET Core Identity mit Individual Accounts /
-Individual Identity verwenden. Geschützte Seiten, Komponenten und REST-API-Endpunkte MÜSSEN
-explizit mit ASP.NET-Core-Autorisierungsmechanismen wie Policies, Rollen oder `[Authorize]`
-abgesichert werden. Die Autorisierung MUSS serverseitig durchgesetzt werden und DARF nicht
-allein von UI-Sichtbarkeit oder clientseitiger Logik abhängen. Geheimnisse DÜRFEN weder in
-Versionskontrolle noch in Client-Code oder unsicheren Fehlermeldungen offengelegt werden.
+FluentValidation MUSS Eingaben und Geschäftsregeln strukturiert validieren: automatisiert durch
+Cortex.Mediator-Pipeline-Behaviors in Application und integriert in MudBlazor-Formulare. Alle
+Command-/Query-Handler und Services MÜSSEN Result-Objekte für Erfolg und erwartete Fehler
+zurückgeben. Exceptions DÜRFEN nicht zur Steuerung regulärer Geschäfts- oder Validierungsfehler
+dienen. Interaktive Bedienelemente MÜSSEN per Tastatur nutzbar und aussagekräftig beschriftet
+sein.
 
-## Verbindlichkeit und Ausnahmen
-Diese Constitution ist der verbindliche und enge Architektur- und Qualitätsrahmen für alle
-Spezifikationen, technischen Pläne, Aufgaben und Implementierungen dieser Solution. Alle
-Artefakte MÜSSEN vor der Umsetzung im Constitution Check auf Konformität geprüft werden.
-Abweichungen sind grundsätzlich unzulässig. Eine technisch oder fachlich zwingende Ausnahme
-MUSS vor Umsetzung schriftlich begründet und ausdrücklich durch den User freigegeben werden.
-Ohne diese vorherige Freigabe DARF die Abweichung nicht umgesetzt werden.
+### IV. Persistenz, Specifications und Sicherheit
+Entity Framework Core DARF ausschließlich in Infrastructure verwendet werden. Repository- und
+Unit-of-Work-Schnittstellen MÜSSEN in Domain oder Application definiert und in Infrastructure
+implementiert werden. Web/UI und Application DÜRFEN weder DbContext direkt verwenden noch diese
+Abstraktionen umgehen.
 
-## Spec-, Plan- und Umsetzungsworkflow
-Spezifikationen MÜSSEN die betroffenen Prinzipien und gegebenenfalls offene Festlegungen wie
-Prerendering oder Latenz benennen. Technische Pläne und Aufgaben MÜSSEN die Architektur- und
-Qualitätsvorgaben konkret abbilden. Reviews MÜSSEN die Einhaltung dieser Vorgaben und den
-erforderlichen Testumfang prüfen. Änderungen MÜSSEN auf den angefragten Umfang begrenzt bleiben
-und nicht zusammenhängendes bestehendes Verhalten erhalten.
+Komplexe Filter-, Sortier-, Paging- und Include-Kriterien MÜSSEN im Specification Pattern
+gekapselt werden; Definitionen gehören nach Domain oder Application, die Auswertung MUSS über
+einen Specification-Evaluator in Infrastructure erfolgen. Repository-Interfaces DÜRFEN keine
+ausufernden spezialisierten Suchmethoden enthalten; LINQ-Filter- und Include-Ausdrücke DÜRFEN
+nicht außerhalb von Specifications verstreut werden.
+
+Authentifizierung MUSS ASP.NET Core Identity verwenden. Autorisierung MUSS policy-basiert und
+serverseitig auf UI sowie Handler-/Service-Ebene durchgesetzt werden; `[Authorize]` und
+`AuthorizeView` sind entsprechend einzusetzen. UI-Sichtbarkeit allein ist keine Autorisierung.
+Geheimnisse DÜRFEN weder in Versionskontrolle noch in Client-Code oder unsicheren Fehlermeldungen
+offenbart werden.
+
+### V. Qualität, Tests und verbindliche Guardrails
+`<Nullable>enable</Nullable>` MUSS solutionweit aktiviert sein. Compiler-Warnings MÜSSEN behoben
+und DÜRFEN nicht ignoriert werden. Automatisierte Tests sind verpflichtend: Domain- und
+Application-Unit-Tests für Domänenlogik, Specifications, Handler, Pipeline-Behaviors und
+Validatoren verwenden xUnit und Moq; NSubstitute ist untersagt. Komponenten-Tests für
+Blazor/MudBlazor verwenden bUnit. Die Solution MUSS korrespondierende Testprojekte Domain.Tests,
+Application.Tests, Infrastructure.Tests und Web.Tests enthalten.
+
+`.razor`-Dateien und `.razor.cs`-Code-Behind DÜRFEN keine Geschäftslogik enthalten; sie dienen
+Darstellung, State-Bindung und Delegation an Cortex.Mediator oder State-Services. Das Umgehen von
+Cortex.Mediator, Specification Pattern, Result-Pattern oder Repository-/Unit-of-Work-Abstraktionen
+ist untersagt. Änderungen MÜSSEN erfolgreich gebaut und mit relevanten Tests verifiziert werden;
+nicht automatisierbare Prüfungen MÜSSEN ausgewiesen und manuell verifiziert werden.
+
+## Solutionstruktur und Abhängigkeiten
+Die vier Produktionsprojekte MÜSSEN SanApp.Domain, SanApp.Application, SanApp.Infrastructure und SanApp.Web (oder UI) heißen
+und die vier Testprojekte SanApp.Domain.Tests, SanApp.Application.Tests, SanApp.Infrastructure.Tests und SanApp.Web.Tests
+bereitstellen. Es gelten ausschließlich die Abhängigkeitsrichtungen aus Prinzip II; insbesondere
+DÜRFEN weder Domain-Abhängigkeiten nach außen noch direkte DbContext-Zugriffe außerhalb von
+Infrastructure eingeführt werden. UI-Text, Labels, Validierungs- und Fehlermeldungen MÜSSEN
+konsequent Deutsch sein.
+
+## Sprache und Benennung
+Klassen, Methoden, Properties, Variablen, Interfaces, Namespaces und Kommentare MÜSSEN
+konsequent englisch benannt bzw. verfasst sein. CQRS-Typen MÜSSEN die folgenden Postfixe und
+fachlich aussagekräftigen Präfixe verwenden: Commands `<TaskDescription>Command`, Queries
+`<DataOrTaskDescription>Query`, Handler `<CommandOrQueryName>Handler`, Validatoren
+`<TargetName>Validator`, Specifications `<CriteriaDescription>Specification` und Ergebnisobjekte
+`<ContextDescription>Result`.
 
 ## Governance
-Änderungen an dieser Constitution MÜSSEN ausdrücklich vorgeschlagen, auf Auswirkungen und
-Kompatibilität geprüft und vor ihrer Annahme dokumentiert werden. Die Versionsnummer folgt
-Semantic Versioning: MAJOR für inkompatible Änderungen oder Neudefinitionen von Prinzipien,
-MINOR für neue Prinzipien oder wesentliche Erweiterungen und PATCH für Klarstellungen und
-nicht-semantische Korrekturen. Das Änderungsdatum MUSS bei jeder angenommenen Änderung
-aktualisiert werden. Jede Prüfung von Specs, Plänen, Aufgaben und Implementierungen MUSS die
-Konformität mit den anwendbaren Prinzipien bewerten. Genehmigte Ausnahmen MÜSSEN mit Umfang,
-Begründung und Freigabe dokumentiert werden; sie ändern die Constitution nicht.
+Diese Constitution ist für Specs, Pläne, Aufgaben, Code und Reviews verbindlich. Vor jeder
+Umsetzung MUSS die Konformität geprüft werden; Pläne und Reviews MÜSSEN die betroffenen Regeln
+und erforderlichen Tests ausdrücklich berücksichtigen. Abweichungen sind nur zulässig, wenn
+ihre Notwendigkeit vor der Umsetzung schriftlich begründet, in der Constitution dokumentiert
+und ausdrücklich vom User freigegeben wurde. Ohne diese vorherige Aktualisierung und Freigabe
+DARF eine Abweichung nicht umgesetzt werden.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-20 | **Last Amended**: 2026-11-20
+Änderungen an dieser Constitution MÜSSEN vorgeschlagen, auf Auswirkungen und Kompatibilität
+geprüft und vor Annahme dokumentiert werden. Die Versionsnummer folgt Semantic Versioning:
+MAJOR für inkompatible Änderungen oder Neudefinitionen von Prinzipien, MINOR für neue Prinzipien
+oder wesentliche Erweiterungen und PATCH für Klarstellungen und nicht-semantische Korrekturen.
+Das Änderungsdatum MUSS bei jeder angenommenen Änderung aktualisiert werden. Genehmigte
+Ausnahmen MÜSSEN mit Umfang, Begründung und Freigabe dokumentiert werden.
+
+**Version**: 4.0.0 | **Ratified**: 2026-11-20 | **Last Amended**: 2026-12-03
