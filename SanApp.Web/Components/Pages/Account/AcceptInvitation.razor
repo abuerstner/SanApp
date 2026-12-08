@@ -1,0 +1,68 @@
+@page "/account/activate"
+@rendermode InteractiveServer
+@attribute [AllowAnonymous]
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>Einladung annehmen</PageTitle>
+
+<MudPaper Class="pa-6 mx-auto" MaxWidth="MaxWidth.Small" Elevation="2">
+    <MudText Typo="Typo.h4" GutterBottom="true">Benutzerkonto aktivieren</MudText>
+    <MudText Class="mb-4">Legen Sie ein sicheres Passwort fest, um Ihre Einladung anzunehmen.</MudText>
+    @if (!string.IsNullOrWhiteSpace(Feedback))
+    {
+        <MudAlert Severity="@FeedbackSeverity" Class="mb-4">@Feedback</MudAlert>
+    }
+    <EditForm Model="Form" OnValidSubmit="AcceptAsync" FormName="accept-user-invitation">
+        <FluentValidationValidator TModel="InvitationFormModel" />
+        <ValidationSummary />
+        <MudTextField T="string" Label="Passwort" @bind-Value="Form.Password"
+                      For="@(() => Form.Password)" InputType="InputType.Password" Required="true" />
+        <MudTextField T="string" Label="Passwort bestätigen" @bind-Value="Form.ConfirmPassword"
+                      For="@(() => Form.ConfirmPassword)" InputType="InputType.Password" Required="true" />
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">
+            Einladung annehmen
+        </MudButton>
+    </EditForm>
+</MudPaper>
+
+@code {
+    [SupplyParameterFromQuery(Name = "uid")]
+    public Guid IdentityUserId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "generation")]
+    public int Generation { get; set; }
+
+    [SupplyParameterFromQuery(Name = "token")]
+    public string Token { get; set; } = string.Empty;
+
+    private InvitationFormModel Form { get; set; } = new();
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    private async Task AcceptAsync()
+    {
+        var result = await Mediator.SendAsync(new AcceptUserInvitationCommand(
+            IdentityUserId,
+            Generation,
+            Token,
+            Form.Password,
+            Form.ConfirmPassword));
+        if (!result.IsSuccess)
+        {
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Einladung konnte nicht angenommen werden.";
+            return;
+        }
+
+        FeedbackSeverity = Severity.Success;
+        Feedback = "Ihr Benutzerkonto wurde aktiviert. Sie können sich jetzt anmelden.";
+        Navigation.NavigateTo("/account/login", forceLoad: true);
+    }
+
+    public sealed class InvitationFormModel
+    {
+        public string Password { get; set; } = string.Empty;
+
+        public string ConfirmPassword { get; set; } = string.Empty;
+    }
+}

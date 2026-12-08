@@ -1,0 +1,63 @@
+@typeparam TModel
+@implements IDisposable
+@inject FluentValidation.IValidator<TModel> Validator
+
+@code {
+    [CascadingParameter]
+    private EditContext? CascadedEditContext { get; set; }
+
+    private EditContext? _editContext;
+    private ValidationMessageStore? _messageStore;
+
+    protected override void OnParametersSet()
+    {
+        if (CascadedEditContext is null)
+        {
+            throw new InvalidOperationException($"{nameof(FluentValidationValidator<TModel>)} requires an enclosing EditForm.");
+        }
+
+        if (ReferenceEquals(_editContext, CascadedEditContext))
+        {
+            return;
+        }
+
+        DetachValidationHandlers();
+        _editContext = CascadedEditContext;
+        _messageStore = new ValidationMessageStore(_editContext);
+        _editContext.OnValidationRequested += ValidateModel;
+        _editContext.OnFieldChanged += ValidateModel;
+    }
+
+    public void Dispose() => DetachValidationHandlers();
+
+    private void ValidateModel(object? sender, EventArgs args)
+    {
+        if (_editContext is null || _messageStore is null)
+        {
+            return;
+        }
+
+        _messageStore.Clear();
+        var validationResult = Validator.Validate((TModel)_editContext.Model);
+        foreach (var error in validationResult.Errors)
+        {
+            _messageStore.Add(new FieldIdentifier(_editContext.Model, error.PropertyName), error.ErrorMessage);
+        }
+
+        _editContext.NotifyValidationStateChanged();
+    }
+
+    private void DetachValidationHandlers()
+    {
+        if (_editContext is null)
+        {
+            return;
+        }
+
+        _editContext.OnValidationRequested -= ValidateModel;
+        _editContext.OnFieldChanged -= ValidateModel;
+        _messageStore?.Clear();
+        _editContext = null;
+        _messageStore = null;
+    }
+}

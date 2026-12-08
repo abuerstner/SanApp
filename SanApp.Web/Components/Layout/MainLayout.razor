@@ -1,0 +1,23 @@
+﻿@inherits LayoutComponentBase
+@inject UserAccessState UserAccessState
+
+<CascadingValue Value="UserAccessState">
+    <MudThemeProvider />
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+
+    <MudLayout>
+        <MudAppBar Elevation="1">
+            <MudText Typo="Typo.h6">Sanitätsdienstverwaltung</MudText>
+        </MudAppBar>
+        <MudDrawer Open="true" Elevation="1" ClipMode="DrawerClipMode.Always">
+            <NavMenu />
+        </MudDrawer>
+        <MudMainContent Class="pa-4">
+            <MudContainer MaxWidth="MaxWidth.Large">
+                @Body
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
+</CascadingValue>

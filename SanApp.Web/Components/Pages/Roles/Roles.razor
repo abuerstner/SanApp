@@ -1,0 +1,213 @@
+@page "/roles"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.RolesView)]
+@inject IMediator Mediator
+@inject IDialogService DialogService
+@inject IAuthorizationService AuthorizationService
+
+<PageTitle>Rollenverwaltung</PageTitle>
+
+<MudStack Spacing="3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudText Typo="Typo.h4">Rollen</MudText>
+        <AuthorizeView Policy="@PermissionCatalog.RolesManage">
+            <Authorized>
+                <MudButton Href="/roles/new" Variant="Variant.Filled" Color="Color.Primary">Rolle erstellen</MudButton>
+            </Authorized>
+        </AuthorizeView>
+    </MudStack>
+    @if (!string.IsNullOrWhiteSpace(Feedback))
+    {
+        <MudAlert Severity="@FeedbackSeverity" ShowCloseIcon="true">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudTable T="RoleDetailsResult" Items="RoleItems" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Rolle</MudTh>
+                <MudTh>Berechtigungen</MudTh>
+                <MudTh>Zugewiesene Benutzer</MudTh>
+                <MudTh>Aktionen</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="role">
+                <MudTd DataLabel="Rolle">@role.Name</MudTd>
+                <MudTd DataLabel="Berechtigungen">@role.PermissionKeys.Count</MudTd>
+                <MudTd DataLabel="Zugewiesene Benutzer">@role.AssignedUserCount</MudTd>
+                <MudTd DataLabel="Aktionen">
+                    <AuthorizeView Policy="@PermissionCatalog.RolesManage">
+                        <Authorized>
+                            @if (!role.IsSystemProtected)
+                            {
+                                <MudButton Href="@($"/roles/{role.Id}/edit")" Size="Size.Small" Variant="Variant.Text">Bearbeiten</MudButton>
+                                <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text"
+                                           OnClick="@(() => DeleteAsync(role))" Disabled="@(role.AssignedUserCount > 0)">Löschen</MudButton>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption">Systemrolle</MudText>
+                            }
+                        </Authorized>
+                    </AuthorizeView>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Class="pa-4">Es sind noch keine Rollen vorhanden.</MudText></NoRecordsContent>
+        </MudTable>
+    }
+    @if (CanManageRoles && ManagementOptions is not null)
+    {
+        <MudPaper Class="pa-4">
+            <MudText Typo="Typo.h5" GutterBottom="true">Benutzerrollen zuweisen</MudText>
+            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.End">
+                <MudSelect T="Guid" Label="Benutzer" @bind-Value="SelectedUserId">
+                    @foreach (var user in ManagementOptions.Users)
+                    {
+                        <MudSelectItem Value="@user.Id">@user.FullName (@user.Email)</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudSelect T="Guid" Label="Rolle" @bind-Value="SelectedRoleId">
+                    @foreach (var role in ManagementOptions.Roles)
+                    {
+                        <MudSelectItem Value="@role.Id">@role.Name</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="AssignRoleAsync"
+                           Disabled="@(SelectedUserId == Guid.Empty || SelectedRoleId == Guid.Empty)">Zuweisen</MudButton>
+            </MudStack>
+            @if (SelectedUserId != Guid.Empty)
+            {
+                <MudList T="string" Class="mt-3">
+                    @foreach (var assignment in ManagementOptions.Assignments.Where(item => item.ProgramUserId == SelectedUserId))
+                    {
+                        var assignedRole = ManagementOptions.Roles.FirstOrDefault(item => item.Id == assignment.RoleId);
+                        if (assignedRole is not null)
+                        {
+                            <MudListItem>
+                                @assignedRole.Name
+                                <MudButton Class="ml-2" Size="Size.Small" Color="Color.Error" Variant="Variant.Text"
+                                           OnClick="@(() => RemoveRoleAsync(assignment))">Entfernen</MudButton>
+                            </MudListItem>
+                        }
+                    }
+                </MudList>
+            }
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    private IReadOnlyList<RoleDetailsResult> RoleItems { get; set; } = [];
+    private RoleManagementOptionsResult? ManagementOptions { get; set; }
+    private Guid SelectedUserId { get; set; }
+    private Guid SelectedRoleId { get; set; }
+    private bool CanManageRoles { get; set; }
+    private bool IsLoading { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    protected override Task OnInitializedAsync() => LoadRolesAsync();
+
+    private async Task LoadRolesAsync()
+    {
+        IsLoading = true;
+        var result = await Mediator.QueryAsync(new GetRolesQuery());
+        IsLoading = false;
+        if (result.IsSuccess && result.Value is not null)
+        {
+            RoleItems = result.Value.Roles;
+        }
+        else
+        {
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rollen konnten nicht geladen werden.";
+            FeedbackSeverity = Severity.Error;
+        }
+
+        var authenticationState = await AuthenticationStateTask;
+        CanManageRoles = (await AuthorizationService.AuthorizeAsync(
+            authenticationState.User, PermissionCatalog.RolesManage)).Succeeded;
+        if (CanManageRoles)
+        {
+            await LoadManagementOptionsAsync();
+        }
+    }
+
+    private async Task LoadManagementOptionsAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetRoleManagementOptionsQuery());
+        if (result.IsSuccess && result.Value is not null)
+        {
+            ManagementOptions = result.Value;
+            if (SelectedUserId == Guid.Empty && ManagementOptions.Users.Count > 0)
+            {
+                SelectedUserId = ManagementOptions.Users[0].Id;
+            }
+
+            if (SelectedRoleId == Guid.Empty && ManagementOptions.Roles.Count > 0)
+            {
+                SelectedRoleId = ManagementOptions.Roles[0].Id;
+            }
+
+            return;
+        }
+
+        Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Zuweisungsdaten konnten nicht geladen werden.";
+        FeedbackSeverity = Severity.Error;
+    }
+
+    private async Task AssignRoleAsync()
+    {
+        var result = await Mediator.SendAsync(new AssignRoleToUserCommand(SelectedUserId, SelectedRoleId));
+        await HandleAssignmentResultAsync(result, "Die Rolle wurde zugewiesen.");
+    }
+
+    private async Task RemoveRoleAsync(ProgramUserRoleAssignmentResult assignment)
+    {
+        var result = await Mediator.SendAsync(new RemoveRoleFromUserCommand(assignment.ProgramUserId, assignment.RoleId));
+        await HandleAssignmentResultAsync(result, "Die Rollenzuweisung wurde entfernt.");
+    }
+
+    private async Task HandleAssignmentResultAsync(OperationResult result, string successMessage)
+    {
+        if (!result.IsSuccess)
+        {
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rollenzuweisung konnte nicht geändert werden.";
+            FeedbackSeverity = Severity.Error;
+            return;
+        }
+
+        Feedback = successMessage;
+        FeedbackSeverity = Severity.Success;
+        await LoadRolesAsync();
+    }
+
+    private async Task DeleteAsync(RoleDetailsResult role)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Rolle löschen",
+            $"Soll die Rolle „{role.Name}“ gelöscht werden?",
+            yesText: "Löschen",
+            cancelText: "Abbrechen");
+        if (confirmed is not true)
+        {
+            return;
+        }
+
+        var result = await Mediator.SendAsync(new DeleteRoleCommand(role.Id));
+        if (!result.IsSuccess)
+        {
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rolle konnte nicht gelöscht werden.";
+            FeedbackSeverity = Severity.Error;
+            return;
+        }
+
+        Feedback = "Die Rolle wurde gelöscht.";
+        FeedbackSeverity = Severity.Success;
+        await LoadRolesAsync();
+    }
+}

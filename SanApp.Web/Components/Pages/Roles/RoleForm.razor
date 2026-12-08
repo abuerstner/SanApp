@@ -1,0 +1,98 @@
+@page "/roles/new"
+@page "/roles/{RoleId:guid}/edit"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.RolesManage)]
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>@(RoleId.HasValue ? "Rolle bearbeiten" : "Rolle erstellen")</PageTitle>
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">@(RoleId.HasValue ? "Rolle bearbeiten" : "Rolle erstellen")</MudText>
+    @if (!string.IsNullOrWhiteSpace(Feedback))
+    {
+        <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (!IsSystemProtected)
+    {
+        <MudPaper Class="pa-4">
+            <EditForm Model="Form" OnValidSubmit="SaveAsync" FormName="role-form">
+                <FluentValidationValidator TModel="RoleFormModel" />
+                <ValidationSummary />
+                <MudStack Spacing="2">
+                    <MudTextField T="string" Label="Rollenname" @bind-Value="Form.Name" For="@(() => Form.Name)" Required="true" />
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">Speichern</MudButton>
+                        <MudButton Href="/roles" Variant="Variant.Text">Abbrechen</MudButton>
+                    </MudStack>
+                </MudStack>
+            </EditForm>
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    [Parameter]
+    public Guid? RoleId { get; set; }
+
+    private RoleFormModel Form { get; set; } = new();
+    private bool IsLoading { get; set; }
+    private bool IsSystemProtected { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Form = new RoleFormModel();
+        IsSystemProtected = false;
+        if (!RoleId.HasValue)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        var result = await Mediator.QueryAsync(new GetRoleDetailsQuery(RoleId.Value));
+        IsLoading = false;
+        if (!result.IsSuccess || result.Value is null)
+        {
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rolle konnte nicht geladen werden.";
+            return;
+        }
+
+        IsSystemProtected = result.Value.IsSystemProtected;
+        Form.Name = result.Value.Name;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (RoleId is Guid id)
+        {
+            var result = await Mediator.SendAsync(new UpdateRoleCommand(id, Form.Name));
+            if (!result.IsSuccess)
+            {
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rolle konnte nicht aktualisiert werden.";
+                return;
+            }
+        }
+        else
+        {
+            var result = await Mediator.SendAsync(new CreateRoleCommand(Form.Name));
+            if (!result.IsSuccess)
+            {
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rolle konnte nicht erstellt werden.";
+                return;
+            }
+        }
+
+        Navigation.NavigateTo("/roles", forceLoad: true);
+    }
+
+    public sealed class RoleFormModel
+    {
+        public string Name { get; set; } = string.Empty;
+    }
+}

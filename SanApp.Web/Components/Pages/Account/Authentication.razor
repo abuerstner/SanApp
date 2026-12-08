@@ -1,0 +1,44 @@
+@page "/account"
+@attribute [AllowAnonymous]
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>Kontozugang</PageTitle>
+
+<MudPaper Class="pa-6 mx-auto" MaxWidth="MaxWidth.Small" Elevation="2">
+    <MudText Typo="Typo.h4" GutterBottom="true">Kontozugang</MudText>
+    <MudText Class="mb-4">Der Zugang zur Anwendung ist nur für eingeladene Benutzer verfügbar.</MudText>
+    <AuthorizeView>
+        <Authorized Context="authorizationContext">
+            <EditForm Model="SignOutForm" OnValidSubmit="HandleSignOutAsync" FormName="sign-out">
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" Color="Color.Primary">
+                    Abmelden
+                </MudButton>
+            </EditForm>
+        </Authorized>
+        <NotAuthorized>
+            <MudButton Href="/account/login" Variant="Variant.Filled" Color="Color.Primary">
+                Anmelden
+            </MudButton>
+        </NotAuthorized>
+    </AuthorizeView>
+</MudPaper>
+
+@code {
+    private SignOutFormModel SignOutForm { get; } = new();
+
+    private async Task HandleSignOutAsync()
+    {
+        var result = await Mediator.SendAsync(new SanApp.Application.Identity.SignOutCommand())
+            .ConfigureAwait(false);
+        if (result.IsSuccess)
+        {
+            await InvokeAsync(() => Navigation.NavigateTo("/account/login", forceLoad: true))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private sealed class SignOutFormModel
+    {
+    }
+}

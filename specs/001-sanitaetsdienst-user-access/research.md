@@ -37,11 +37,19 @@
 
 ### Einladungen und Passwort-Reset
 
-- **Decision**: Identity Data Protection-Token werden für Einladungsaktivierung und Passwort-Reset verwendet; Roh-Token werden niemals persistiert oder protokolliert. Einladungen erhalten einen eigenen, pro Zweck getrennten Token-Provider und einen persistierten Einladungsdatensatz mit Status/Generation. Beim erneuten Versand wird die vorherige Einladung ungültig und ein neuer Link erzeugt. Reset-Antworten sind für bekannte und unbekannte Konten gleich.
+- **Decision**: Identity Data Protection-Token werden für Einladungsaktivierung und Passwort-Reset verwendet; Roh-Token werden niemals persistiert oder protokolliert. Einladungen erhalten einen eigenen, pro Zweck getrennten Token-Provider und einen persistierten Einladungsdatensatz mit Status/Generation. Einladungen sind standardmäßig 72 Stunden und Reset-Tokens eine Stunde gültig; beide Fristen sind konfigurierbar. Beim erneuten Versand wird die vorherige Einladung sofort ungültig und ein neuer Link erzeugt. Reset-Antworten sind für bekannte und unbekannte Konten gleich.
+- **Decision**: Für Einladungsaktivierung, Bootstrap-Passwortwechsel und Passwort-Reset gilt dieselbe Passwortregel: mindestens 12 Zeichen sowie mindestens ein Großbuchstabe, Kleinbuchstabe, eine Zahl und ein Sonderzeichen.
+- **Rationale**: Die einheitliche Regel verhindert abweichende Kennwortanforderungen zwischen Kontoeinrichtung und Wiederherstellung und ermöglicht konsistente Identity- und UI-Validierung. Gültigkeitsfristen und Passwortanforderungen sind durch die Feature-Klärungen verbindlich entschieden.
+- **Alternatives considered**: ASP.NET-Core-Identity-Standardwerte ohne zusätzliche Anforderungen; verworfen, da die Spec jetzt konkrete, einheitliche Mindestanforderungen vorgibt.
 - **Rationale**: Identity stellt zeitlich begrenzte Data-Protection-Tokens und Passwort-Reset-Prozesse bereit. Das Einladungsdatensatz-/Generationsmodell erlaubt die in der Spec geforderte gezielte Ungültigmachung älterer Einladungen, ohne Token offenzulegen. Eine generische öffentliche Reset-Antwort verhindert Kontoaufzählung.
 - **Alternatives considered**: Reset-Token als Einladung wiederverwenden; verworfen, weil die Token-Zwecke und Lebenszyklen getrennt bleiben müssen. Rohe, selbst erzeugte Tokens; verworfen, weil unnötige Token- und Speicherlogik entsteht.
 - **Risk**: Versand kann extern fehlschlagen. Das Konto bleibt unaktiviert; ein erneuter Versand ist möglich. Der Versandadapter darf Geheimnisse und Tokens nicht loggen.
 
+### Kontolöschung und Aufbewahrung
+
+- **Decision**: Benutzerlöschung entfernt in diesem Feature Login, Profil, Rollenzuweisungen und Einladungsdaten vollständig; es gibt keinen Teilaufbewahrungs- oder Ausnahmeprozess in der Anwendung.
+- **Rationale**: Die bestätigte Spec-Entscheidung hält die Löschung implementierbar und beschränkt die Anwendungsdaten auf den festgelegten Benutzerumfang. Gesetzliche Aufbewahrungspflichten sind außerhalb der Anwendung zu erfüllen.
+- **Alternatives considered**: Selektive Aufbewahrung oder Anonymisierung durch die Anwendung; verworfen, da kein fachlicher Datenumfang, keine Fristen und keine Freigaberolle vorgegeben sind.
 ### E-Mail-Versand und Konfiguration
 
 - **Decision**: Ein Application-seitiger Versandvertrag wird in Infrastructure mit dem in `README.md` dokumentierten SMTP-Kanal umgesetzt. `Identity:PublicBaseUrl` muss HTTPS sein. Geheimnisse werden ausschließlich über geschützte Konfiguration bzw. Secret Store bereitgestellt; lokale Abnahme verwendet ein kontrolliertes Testpostfach.

@@ -1,0 +1,56 @@
+@page "/users/{Id:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.UsersView)]
+@inject IMediator Mediator
+
+<PageTitle>Benutzerdetails</PageTitle>
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">Benutzerdetails</MudText>
+    @if (!string.IsNullOrWhiteSpace(Feedback))
+    {
+        <MudAlert Severity="Severity.Error">@Feedback</MudAlert>
+    }
+    else if (User is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudPaper Class="pa-4">
+            <MudText><strong>Name:</strong> @User.FirstName @User.LastName</MudText>
+            <MudText><strong>E-Mail-Adresse:</strong> @User.Email</MudText>
+            <MudText><strong>Status:</strong> @GetStatusText(User.Status)</MudText>
+            <MudText><strong>Erstellt am:</strong> @User.CreatedAtUtc.ToLocalTime().ToString("g", CultureInfo.GetCultureInfo("de-DE"))</MudText>
+        </MudPaper>
+        <MudButton Href="/users" Variant="Variant.Text">Zur Benutzerübersicht</MudButton>
+    }
+</MudStack>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private ProgramUserDetailsResult? User { get; set; }
+    private string? Feedback { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetProgramUserDetailsQuery(Id));
+        if (result.IsSuccess)
+        {
+            User = result.Value;
+            return;
+        }
+
+        Feedback = result.Errors.FirstOrDefault()?.Message ?? "Der Benutzer konnte nicht geladen werden.";
+    }
+
+    private static string GetStatusText(ProgramUserStatus status) => status switch
+    {
+        ProgramUserStatus.Invited => "Eingeladen",
+        ProgramUserStatus.Active => "Aktiv",
+        ProgramUserStatus.Locked => "Gesperrt",
+        _ => "Unbekannt"
+    };
+}

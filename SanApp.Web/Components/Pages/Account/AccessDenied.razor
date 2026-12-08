@@ -1,0 +1,12 @@
+@page "/account/access-denied"
+@attribute [AllowAnonymous]
+
+<PageTitle>Zugriff verweigert</PageTitle>
+
+<MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
+    <MudText Typo="Typo.h5">Zugriff verweigert</MudText>
+    <MudText>Sie sind nicht berechtigt, diese Seite aufzurufen.</MudText>
+</MudAlert>
+<MudButton Href="/" Variant="Variant.Text" Color="Color.Primary" Class="mt-4">
+    Zur Übersicht
+</MudButton>

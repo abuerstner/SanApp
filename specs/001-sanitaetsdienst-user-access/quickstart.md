@@ -14,22 +14,24 @@ Die Repository-README dokumentiert `ConnectionStrings:sanapp`, `ConnectionString
 1. Konfiguration ausschließlich lokal über User Secrets oder einen Secret Store setzen; HTTPS-Basisadresse für Einladungs-/Reset-Links bereitstellen.
 2. Aspire AppHost starten (`dotnet run --project SanApp.AppHost/SanApp.AppHost.csproj`) und prüfen, dass PostgreSQL, Web-App und Observability-Ressourcen gesund sind.
 3. Development-Start ausführen; Schemainitialisierung muss nach den dokumentierten Entwicklungsregeln erfolgreich sein. Produktionsmigrationen niemals automatisch beim Hoststart anwenden.
-4. Web-App öffnen und sich mit dem konfigurierten Bootstrap-Administrator anmelden.
+4. Web-App öffnen und sich mit dem konfigurierten Bootstrap-Administrator anmelden; beim ersten Zugang muss ausschließlich der Passwortwechsel erreichbar sein. Nach erfolgreichem Wechsel die übrigen geschützten Seiten prüfen.
 5. Die deutschen Seiten für Übersicht, Benutzer, Rollen und Rechte sowie die Berechtigungsfilterung der Navigation prüfen.
-6. Im Testpostfach prüfen, dass Einladung und Passwort-Reset zugestellt werden; Links nie in Logs suchen oder veröffentlichen.
+6. Im Testpostfach prüfen, dass Einladungslinks nach 72 Stunden und Reset-Links nach einer Stunde (konfigurierbare Standardwerte) ablaufen, erneute Einladungen den vorherigen Link sofort ungültig machen und Links nie in Logs gesucht oder veröffentlicht werden.
 
 ## Abnahmeszenarien
 
 - Anonyme Besucher können weder Selbstregistrierung noch geschützte Seiten verwenden.
-- Administrator kann Benutzer anlegen; Einladung aktiviert nur mit gültigem, nicht ersetztem Link.
-- Erneute Einladung macht den vorherigen Link ungültig; Versandfehler erscheinen als Fehler und lassen das Konto unaktiviert.
+- Der initiale Administrator muss das konfigurierte Bootstrap-Passwort beim ersten Zugang ändern; andere geschützte Funktionen bleiben bis zum Wechsel blockiert. Eingeladene Benutzer wählen ihr Passwort bei der Aktivierung und müssen es nicht sofort erneut ändern.
+- Einladung, Bootstrap-Passwortwechsel und Reset akzeptieren nur mindestens 12 Zeichen mit mindestens einem Großbuchstaben, Kleinbuchstaben, einer Zahl und einem Sonderzeichen; ungültige Passwörter werden deutschsprachig abgewiesen und aktivieren kein Konto.
+- Administrator kann Benutzer anlegen; Einladung aktiviert nur mit gültigem, nicht ersetztem Link und ist standardmäßig 72 Stunden gültig.
+- Erneute Einladung macht den vorherigen Link sofort ungültig; Versandfehler erscheinen als Fehler und lassen das Konto unaktiviert.
 - Gesperrte Benutzer scheitern bei neuer Anmeldung sowie beim nächsten geschützten Zugriff einer bestehenden Verbindung.
 - Benutzerrechte sind die Vereinigung der positiven Rechte aller Rollen; es gibt keine Verbotseinträge.
 - Rolle mit Benutzerzuweisungen kann nicht gelöscht werden; nach Entfernen aller Zuweisungen darf eine nicht geschützte Rolle gelöscht werden.
 - Sperrung, Löschung oder Rollenentzug des letzten aktiven Administrators wird abgewiesen.
-- Passwort-Reset liefert unabhängig von Kontobestand eine neutrale Antwort; ungültige, abgelaufene oder wiederverwendete Tokens ändern kein Passwort.
+- Passwort-Reset liefert unabhängig von Kontobestand eine neutrale Antwort; Reset-Links sind standardmäßig eine Stunde gültig und ungültige, abgelaufene oder wiederverwendete Tokens ändern kein Passwort.
 - Nicht geheimer kritischer UI-Zustand übersteht eine Circuit-Unterbrechung, Zugangsdaten/Token werden nicht wiederhergestellt.
-- Kontolöschung entfernt Profil- und Zugangsdaten, sofern keine dokumentierte Aufbewahrungspflicht einen begrenzten Datenrest erfordert.
+- Bestätigte Kontolöschung entfernt Benutzerkonto, Profil, Rollenzuweisungen und Einladungsdaten vollständig; Aufbewahrungsausnahmen werden nicht in der Anwendung verwaltet.
 
 ## Automatisierte Validierung
 

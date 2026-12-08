@@ -1,0 +1,15 @@
+﻿<Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+            <NotAuthorized>
+                <MudAlert Severity="Severity.Warning">
+                    Für diese Seite ist eine Anmeldung und die erforderliche Berechtigung notwendig.
+                </MudAlert>
+                <MudButton Href="/account/login" Variant="Variant.Text" Color="Color.Primary">
+                    Zur Anmeldung
+                </MudButton>
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>

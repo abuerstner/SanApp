@@ -21,7 +21,10 @@ Die Navigation blendet nicht erlaubte Bereiche aus. Jeder Seitenaufruf und jede 
 
 - Alle Seiten, Labels, Status, Bestätigungen, Validierungs- und Fehlermeldungen sind Deutsch.
 - Kontoerstellung ist ausschließlich für Benutzer mit `Users.Manage` möglich; es gibt keine Selbstregistrierung.
-- Benutzerlöschung benötigt eine explizite Bestätigung und zeigt vor Ausführung die Kontosperre der letzten Administratoridentität.
+- Benutzerlöschung benötigt eine explizite Bestätigung und zeigt vor Ausführung die Kontosperre der letzten Administratoridentität. Eine bestätigte Löschung entfernt Konto, Profil, Rollenzuweisungen und Einladungsdaten vollständig; Aufbewahrungsausnahmen werden nicht von dieser Anwendung verwaltet.
+- Beim ersten Zugang mit dem konfigurierten Bootstrap-Passwort muss der initiale Administrator sein Passwort ändern; bis dahin ist nur dieser Passwortwechsel erlaubt. Eingeladene Benutzer legen ihr Passwort bereits bei der Aktivierung fest.
+- Einladungslinks haben standardmäßig eine konfigurierbare Gültigkeit von 72 Stunden; Passwort-Reset-Links standardmäßig eine Stunde. Beide sind einmalig verwendbar.
+- Passwörter bei Einladung, Bootstrap-Passwortwechsel und Reset müssen mindestens 12 Zeichen sowie je einen Großbuchstaben, Kleinbuchstaben, eine Zahl und ein Sonderzeichen enthalten. Ungültige Eingaben werden mit deutschen Validierungsmeldungen abgewiesen; eine Einladung aktiviert das Konto erst nach erfolgreicher Passwortvalidierung.
 - Fehlgeschlagene E-Mail-Zustellung ist sichtbar als fehlgeschlagen und bietet berechtigten Verwaltern erneuten Versand.
 - Passwort-Reset gibt für bekannte und unbekannte E-Mail-Adressen dieselbe neutrale Bestätigung aus.
 - Reset-Anforderungen sind gemäß Repository-Konfiguration je normalisierter Konto-E-Mail auf drei und je vertrauenswürdiger direkter Client-IP auf zehn pro rollierendem 60-Minuten-Fenster begrenzt. Ist der gemeinsame Zählspeicher nicht verfügbar, wird keine E-Mail ausgelöst und die neutrale Bestätigung bleibt unverändert.

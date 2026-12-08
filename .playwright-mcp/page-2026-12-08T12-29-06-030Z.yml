@@ -1,0 +1,32 @@
+- generic [active] [ref=e1]:
+  - status
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - toolbar [ref=e4]:
+        - heading "Sanitätsdienstverwaltung" [level=6] [ref=e5]
+    - complementary [ref=e6]:
+      - navigation [ref=e8]:
+        - link "Übersicht" [ref=e10] [cursor=pointer]:
+          - /url: ""
+          - img [ref=e11]
+          - generic [ref=e14]: Übersicht
+    - generic [ref=e17]:
+      - heading "Anmeldung" [level=4] [ref=e18]
+      - generic [ref=e19]:
+        - list [ref=e20]:
+          - listitem [ref=e21]: Geben Sie Ihre E-Mail-Adresse ein.
+          - listitem [ref=e22]: Geben Sie eine gültige E-Mail-Adresse ein.
+          - listitem [ref=e23]: Geben Sie Ihr Passwort ein.
+        - generic [ref=e24]:
+          - generic [ref=e25]: E-Mail-Adresse
+          - textbox "E-Mail-Adresse" [ref=e26]
+        - generic [ref=e27]:
+          - generic [ref=e28]: Passwort
+          - textbox "Passwort" [ref=e29]
+        - generic [ref=e30]:
+          - checkbox "Angemeldet bleiben" [ref=e31]
+          - generic [ref=e32]: Angemeldet bleiben
+        - button "Anmelden" [ref=e33] [cursor=pointer]:
+          - generic [ref=e34]: Anmelden
+        - link "Passwort vergessen?" [ref=e35] [cursor=pointer]:
+          - /url: /account/forgot-password

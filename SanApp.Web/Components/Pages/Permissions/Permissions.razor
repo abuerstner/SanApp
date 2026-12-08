@@ -1,0 +1,149 @@
+@page "/permissions"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.PermissionsView)]
+@inject IMediator Mediator
+@inject IAuthorizationService AuthorizationService
+
+<PageTitle>Berechtigungskatalog</PageTitle>
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">Berechtigungen</MudText>
+    @if (!string.IsNullOrWhiteSpace(Feedback))
+    {
+        <MudAlert Severity="@FeedbackSeverity" ShowCloseIcon="true">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        @if (CanManagePermissions && Roles.Count > 0)
+        {
+            <MudSelect T="Guid" Label="Rolle für Berechtigungszuweisung" Value="SelectedRoleId" ValueChanged="SelectRoleAsync">
+                @foreach (var role in Roles)
+                {
+                    <MudSelectItem Value="@role.Id">@role.Name</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        <MudTable T="PermissionDefinition" Items="PermissionItems" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Berechtigung</MudTh>
+                <MudTh>Beschreibung</MudTh>
+                @if (CanManagePermissions)
+                {
+                    <MudTh>Rollenzuweisung</MudTh>
+                }
+            </HeaderContent>
+            <RowTemplate Context="permission">
+                <MudTd DataLabel="Berechtigung">@permission.DisplayNameDe</MudTd>
+                <MudTd DataLabel="Beschreibung">@permission.DescriptionDe</MudTd>
+                @if (CanManagePermissions)
+                {
+                    var granted = SelectedRole?.PermissionKeys.Contains(permission.Key, StringComparer.Ordinal) == true;
+                    <MudTd DataLabel="Rollenzuweisung">
+                        @if (SelectedRole?.IsSystemProtected == true)
+                        {
+                            <MudText Typo="Typo.caption">Immer für Administratoren aktiv</MudText>
+                        }
+                        else if (granted)
+                        {
+                            <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text"
+                                       OnClick="@(() => ChangeGrantAsync(permission.Key, false))">Entfernen</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Text"
+                                       OnClick="@(() => ChangeGrantAsync(permission.Key, true))">Zuweisen</MudButton>
+                        }
+                    </MudTd>
+                }
+            </RowTemplate>
+        </MudTable>
+    }
+</MudStack>
+
+@code {
+    private IReadOnlyList<PermissionDefinition> PermissionItems { get; set; } = [];
+    private IReadOnlyList<RoleDetailsResult> Roles { get; set; } = [];
+    private RoleDetailsResult? SelectedRole => Roles.FirstOrDefault(role => role.Id == SelectedRoleId);
+    private Guid SelectedRoleId { get; set; }
+    private bool CanManagePermissions { get; set; }
+    private bool IsLoading { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        var permissionResult = await Mediator.QueryAsync(new GetPermissionsQuery());
+        if (!permissionResult.IsSuccess || permissionResult.Value is null)
+        {
+            Feedback = permissionResult.Errors.FirstOrDefault()?.Message ?? "Der Berechtigungskatalog konnte nicht geladen werden.";
+            FeedbackSeverity = Severity.Error;
+        }
+        else
+        {
+            PermissionItems = permissionResult.Value.Permissions;
+        }
+
+        var authenticationState = await AuthenticationStateTask;
+        CanManagePermissions = (await AuthorizationService.AuthorizeAsync(
+            authenticationState.User, PermissionCatalog.PermissionsManage)).Succeeded;
+        if (CanManagePermissions)
+        {
+            await LoadRolesAsync();
+        }
+
+        IsLoading = false;
+    }
+
+    private async Task LoadRolesAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetRolesForPermissionManagementQuery());
+        if (!result.IsSuccess || result.Value is null)
+        {
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rollen konnten nicht geladen werden.";
+            FeedbackSeverity = Severity.Error;
+            return;
+        }
+
+        Roles = result.Value.Roles;
+        if (Roles.Count > 0 && SelectedRoleId == Guid.Empty)
+        {
+            SelectedRoleId = Roles[0].Id;
+        }
+    }
+
+    private Task SelectRoleAsync(Guid roleId)
+    {
+        SelectedRoleId = roleId;
+        return Task.CompletedTask;
+    }
+
+    private async Task ChangeGrantAsync(string permissionKey, bool grant)
+    {
+        if (SelectedRole is null)
+        {
+            return;
+        }
+
+        var result = grant
+            ? await Mediator.SendAsync(new GrantPermissionToRoleCommand(SelectedRole.Id, permissionKey))
+            : await Mediator.SendAsync(new RevokePermissionFromRoleCommand(SelectedRole.Id, permissionKey));
+        if (!result.IsSuccess)
+        {
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Berechtigung konnte nicht geändert werden.";
+            FeedbackSeverity = Severity.Error;
+            return;
+        }
+
+        Feedback = grant ? "Die Berechtigung wurde zugewiesen." : "Die Berechtigung wurde entfernt.";
+        FeedbackSeverity = Severity.Success;
+        await LoadRolesAsync();
+    }
+}

@@ -18,16 +18,18 @@ changes preserve at least one active administrator.
 **Language/Version**: C# 15 / .NET 11
 
 **Primary Dependencies**: Blazor Web App, MudBlazor, ASP.NET Core Identity, .NET Aspire,
-Cortex.Mediator 3.1.2, FluentValidation, EF Core PostgreSQL provider
+Cortex.Mediator 3.1.2, FluentValidation, EF Core PostgreSQL provider. Identity password policy is
+configured consistently across invite activation, bootstrap password change, and password reset.
 
 **Storage**: PostgreSQL; ASP.NET Core Identity and application data are persisted through
 Infrastructure repositories and Unit of Work. Production migrations remain a controlled
 deployment step.
 
-**Testing**: xUnit v3, Moq, bUnit; browser-level checks for authentication and circuit behavior.
+**Testing**: xUnit v3 and Moq for Domain/Application unit tests; bUnit for Blazor/MudBlazor component tests; browser-level checks for authentication and circuit behavior.
 
-**Target Platform**: ASP.NET Core server hosting on a supported .NET 11 platform. Blazor
-interactivity is component-level `InteractiveServer` only.
+**Target Platform**: ASP.NET Core server hosting on a supported .NET 11 platform. Every interactive
+Blazor component sets `@rendermode InteractiveServer` at component level; App/Routes never apply a
+global render mode.
 
 **Project Type**: Multi-project Clean Architecture web application with Aspire AppHost and
 ServiceDefaults support projects.
@@ -42,8 +44,8 @@ reference Infrastructure only at the composition root for dependency registratio
 German; code identifiers and comments are English. No REST/API layer between UI and Application.
 
 **Scale/Scope**: One application and its administrative users/roles/permissions. No user-volume
-or multi-tenant target is specified. Helpers, events, shift planning, and incident records are out
-of scope.
+or multi-tenant target is specified. Helpers, Sanitätsdienst-Veranstaltungen, shift planning, and
+incident records are out of scope; this does not exclude internal Domain Events.
 
 ## Constitution Check
 
@@ -60,13 +62,17 @@ of scope.
   Cortex.Mediator 3.1.2 and its validation/logging pipeline behaviors.
 - **PASS** — Direct Blazor-to-Application calls; no artificial REST/API layer.
 - **PASS** — MudBlazor-only UI, German visible copy, English code identifiers, and protected
-  non-secret UI persistence.
+  non-secret UI persistence. Component-local/hierarchical state uses Cascading Parameters,
+  cross-page state uses scoped state services, and critical non-secret state uses `[PersistentState]`.
+- **PASS** — FluentValidation pipeline behaviors validate Application requests and their validators
+  are integrated into MudBlazor forms with German validation messages.
 - **PASS** — EF Core remains in Infrastructure behind repositories/Unit of Work and
   Specifications; Result-pattern errors are used for expected failures.
 - **PASS** — ASP.NET Core Identity and policy authorization are enforced for UI and application
   operations; permission grants combine additively and have no deny model.
-- **PASS** — xUnit v3 and Moq, bUnit component tests, nullable enabled, and all compiler
-  warnings resolved without blanket suppression; no NSubstitute.
+- **PASS** — xUnit v3 and Moq tests cover Domain/Application logic, Specifications, handlers,
+  pipeline behaviors, and validators; bUnit tests cover interactive MudBlazor components. Nullable
+  is enabled and compiler warnings are resolved without blanket suppression; no NSubstitute.
 - **PASS** — User/role deletion, invitation lifecycle, and minimum-one-active-administrator
   invariants are included in design and tests.
 
@@ -140,22 +146,52 @@ Application/Mediator abstractions and never Infrastructure or DbContext directly
 
 ## Implementation Design Gates
 
-- Domain owns `ProgramUser` and role/permission invariants; Identity credentials remain in the
-  Infrastructure Identity store and are linked one-to-one to the domain user.
+- `ProgramUser` and `Role` are aggregate roots. `EmailAddress` and `PermissionKey` are immutable
+  value objects; `ProgramUser` owns its invitation lifecycle and `Role` owns its positive permission
+  grants. Identity credentials remain in the Infrastructure Identity store and are linked one-to-one
+  to the domain user.
+- Framework-agnostic Domain events are raised for invitation creation/acceptance, account
+  lock/unlock, and role permission grant/revocation. An outer-layer dispatcher publishes them
+  through Cortex.Mediator after the owning aggregate's state change is committed; Domain does not
+  reference Cortex.Mediator and handlers must not bypass the mediator.
+- The Domain `AdministratorAccessPolicy` domain service evaluates whether a proposed lock, deletion,
+  or role change would leave at least one active Administrator. Application coordinates this pure
+  domain decision with a transactionally consistent Infrastructure count and concurrency control.
 - Use PostgreSQL transactions and concurrency protection for administrator invariants and
   assignment/delete operations.
 - Use stable permission keys and a dynamic policy provider. Compute grants as a union across
   roles; invalidate permission/authentication state after account or role-permission mutations.
   Every protected handler/service checks current account status; circuit revalidation refreshes
   UI authentication state but is not the only enforcement for a locked account.
-- Persist invitation generation/status, not raw tokens. Resend invalidates prior generations;
-  all token-bearing URLs are HTTPS and excluded from logs and persistent UI state.
+- Persist invitation generation/status, not raw tokens. Invitation tokens expire after 72 hours
+  and password-reset tokens after one hour by default; both lifetimes are configurable, single-use,
+  and all token-bearing URLs are HTTPS and excluded from logs and persistent UI state. Resend
+  invalidates prior invitation generations.
+- Identity password validation consistently requires at least 12 characters, one uppercase letter,
+  one lowercase letter, one digit, and one non-alphanumeric character for invitation activation,
+  bootstrap-password change, and password reset. Configure the Identity password options to enforce
+  these rules; invalid input cannot activate the account or otherwise change credentials, and
+  localized validation feedback is German.
+- The seeded Administrator Identity record requires changing the configured bootstrap password at
+  first sign-in and restricts access to the password-change flow until completion. Invited users
+  choose their own password during activation and have no additional forced first-login change.
+- Account deletion is always complete within this feature; no retention exception or partial-delete
+  workflow is implemented. Legal retention obligations are handled outside the application.
 - Invitation delivery and password reset use the SMTP configuration already documented in the
   repository README. Reset requests use the documented shared rate-limit store (three per
   normalized account address and ten per trusted direct client IP per rolling 60 minutes) and a
   generic public response. Do not trust unvalidated forwarded-IP headers.
 - All expected handler/service errors are Result values; unexpected infrastructure failures are
   observable and are not converted into success-shaped responses.
+- Password-policy validation tests cover minimum length and each required character category at
+  invitation activation, bootstrap password change, and password reset.
+- Every interactive Razor component applies `@rendermode InteractiveServer` locally. Local and
+  hierarchical state flows through Cascading Parameters, cross-page state is registered as scoped
+  services, and `[PersistentState]` is limited to critical non-secret component state.
+- MudBlazor forms adapt the corresponding FluentValidation validators; validation results are
+  displayed in German. bUnit coverage exercises this integration and each story's interactive UI.
+- Domain/Application tests explicitly cover Specifications and Cortex.Mediator validation/logging
+  pipeline behaviors using xUnit and Moq.
 
 **Post-design Constitution Check**: PASS. The research, data model, UI/Application contract, and
 quickstart preserve all Constitution boundaries; no REST surface or deny-permission model is

@@ -1,0 +1,31 @@
+﻿@using SanApp.Application.Permissions
+
+<MudNavMenu>
+    @if (UserAccessState?.SelectedProgramUserId is not null)
+    {
+        <MudText Typo="Typo.caption" Class="px-4">Ein Benutzer ist ausgewählt.</MudText>
+    }
+    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
+        Übersicht
+    </MudNavLink>
+    <AuthorizeView Policy="@PermissionCatalog.UsersView">
+        <Authorized>
+            <MudNavLink Href="users" Icon="@Icons.Material.Filled.People">Benutzer</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+    <AuthorizeView Policy="@PermissionCatalog.RolesView">
+        <Authorized>
+            <MudNavLink Href="roles" Icon="@Icons.Material.Filled.Badge">Rollen</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+    <AuthorizeView Policy="@PermissionCatalog.PermissionsView">
+        <Authorized>
+            <MudNavLink Href="permissions" Icon="@Icons.Material.Filled.Security">Berechtigungen</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
+</MudNavMenu>
+
+@code {
+    [CascadingParameter]
+    private UserAccessState? UserAccessState { get; set; }
+}
