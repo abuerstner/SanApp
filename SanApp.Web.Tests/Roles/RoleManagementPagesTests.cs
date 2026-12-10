@@ -4,6 +4,7 @@ using Cortex.Mediator;
 using Cortex.Mediator.Queries;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using MudBlazor;
 using MudBlazor.Services;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
@@ -19,9 +20,9 @@ namespace SanApp.Web.Tests.Roles;
 public sealed class RoleManagementPagesTests
 {
     [Fact]
-    public void Role_form_displays_german_labels_for_role_creation()
+    public async Task Create_role_dialog_displays_german_labels()
     {
-        using var context = new BunitTestContext();
+        await using var context = new BunitTestContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         context.Services.AddFormValidation();
@@ -30,18 +31,18 @@ public sealed class RoleManagementPagesTests
         authorization.SetAuthorized("Test manager");
         authorization.SetPolicies(PermissionCatalog.RolesManage);
 
-        var page = context.Render<RoleForm>();
+        var provider = await OpenCreateDialogAsync(context);
 
-        Assert.Contains("Rolle erstellen", page.Markup);
-        Assert.Contains("Rollenname", page.Markup);
-        Assert.Contains("Speichern", page.Markup);
-        Assert.Contains("Abbrechen", page.Markup);
+        Assert.Contains("Rolle erstellen", provider.Markup);
+        Assert.Contains("Rollenname", provider.Markup);
+        Assert.Contains("Speichern", provider.Markup);
+        Assert.Contains("Abbrechen", provider.Markup);
     }
 
     [Fact]
-    public void Role_form_displays_german_fluent_validation_feedback()
+    public async Task Create_role_dialog_displays_german_fluent_validation_feedback()
     {
-        using var context = new BunitTestContext();
+        await using var context = new BunitTestContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         context.Services.AddFormValidation();
@@ -50,16 +51,24 @@ public sealed class RoleManagementPagesTests
         authorization.SetAuthorized("Test manager");
         authorization.SetPolicies(PermissionCatalog.RolesManage);
 
-        var page = context.Render<RoleForm>();
-        page.Find("form").Submit();
+        var provider = await OpenCreateDialogAsync(context);
+        provider.Find("form").Submit();
 
-        Assert.Contains("Geben Sie einen Rollennamen ein.", page.Markup);
+        Assert.Contains("Geben Sie einen Rollennamen ein.", provider.Markup);
+    }
+
+    private static async Task<IRenderedComponent<MudDialogProvider>> OpenCreateDialogAsync(BunitTestContext context)
+    {
+        var provider = context.Render<MudDialogProvider>();
+        var dialogService = context.Services.GetRequiredService<IDialogService>();
+        await provider.InvokeAsync(() => dialogService.ShowAsync<CreateRoleDialog>("Rolle erstellen"));
+        return provider;
     }
 
     [Fact]
-    public void Roles_page_hides_management_actions_without_manage_permission()
+    public async Task Roles_page_hides_management_actions_without_manage_permission()
     {
-        using var context = new BunitTestContext();
+        await using var context = new BunitTestContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         var authorization = context.AddAuthorization();
@@ -82,9 +91,9 @@ public sealed class RoleManagementPagesTests
     }
 
     [Fact]
-    public void Permissions_page_shows_german_catalog_without_assignment_actions_for_viewer()
+    public async Task Permissions_page_shows_german_catalog_without_assignment_actions_for_viewer()
     {
-        using var context = new BunitTestContext();
+        await using var context = new BunitTestContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
         context.Services.AddMudServices();
         var authorization = context.AddAuthorization();

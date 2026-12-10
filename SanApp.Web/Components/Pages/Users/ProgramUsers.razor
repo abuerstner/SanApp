@@ -2,7 +2,6 @@
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = PermissionCatalog.UsersView)]
 @inject IMediator Mediator
-@inject IDialogService DialogService
 @inject NavigationManager Navigation
 
 <PageTitle>Benutzerverwaltung</PageTitle>
@@ -18,6 +17,16 @@
             </Authorized>
         </AuthorizeView>
     </MudStack>
+
+    @if (UserPendingDeletion is not null)
+    {
+        <MudAlert Severity="Severity.Warning">
+            Soll das Benutzerkonto von @UserPendingDeletion.FirstName @UserPendingDeletion.LastName vollständig gelöscht werden?
+            <MudButton Class="ml-2" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled"
+                       OnClick="ConfirmDeleteAsync">Löschen</MudButton>
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CancelDelete">Abbrechen</MudButton>
+        </MudAlert>
+    }
 
     @if (!string.IsNullOrWhiteSpace(Feedback))
     {
@@ -63,7 +72,7 @@
                                                OnClick="@(() => ResendInvitationAsync(user.Id))">Einladung erneut senden</MudButton>
                                 }
                                 <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
-                                           OnClick="@(() => DeleteAsync(user))">Löschen</MudButton>
+                                           OnClick="@(() => RequestDelete(user))">Löschen</MudButton>
                             </Authorized>
                         </AuthorizeView>
                     </MudStack>
@@ -78,6 +87,7 @@
 
 @code {
     private IReadOnlyList<ProgramUserDetailsResult> Users { get; set; } = [];
+    private ProgramUserDetailsResult? UserPendingDeletion { get; set; }
     private bool IsLoading { get; set; }
     private string? Feedback { get; set; }
     private Severity FeedbackSeverity { get; set; } = Severity.Error;
@@ -107,18 +117,19 @@
     private async Task ResendInvitationAsync(Guid id) =>
         await ExecuteCommandAsync(new ResendUserInvitationCommand(id), "Die Einladung wurde erneut versendet.");
 
-    private async Task DeleteAsync(ProgramUserDetailsResult user)
+    private void RequestDelete(ProgramUserDetailsResult user) => UserPendingDeletion = user;
+
+    private void CancelDelete() => UserPendingDeletion = null;
+
+    private async Task ConfirmDeleteAsync()
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Benutzer löschen",
-            $"Soll das Benutzerkonto von {user.FirstName} {user.LastName} vollständig gelöscht werden?",
-            yesText: "Löschen",
-            cancelText: "Abbrechen");
-        if (confirmed is not true)
+        if (UserPendingDeletion is null)
         {
             return;
         }
 
+        var user = UserPendingDeletion;
+        UserPendingDeletion = null;
         await ExecuteCommandAsync(new DeleteProgramUserCommand(user.Id), "Der Benutzer wurde vollständig gelöscht.");
     }
 

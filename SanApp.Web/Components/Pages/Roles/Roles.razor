@@ -7,15 +7,27 @@
 
 <PageTitle>Rollenverwaltung</PageTitle>
 
+<MudPopoverProvider />
+<MudDialogProvider />
+
 <MudStack Spacing="3">
     <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
         <MudText Typo="Typo.h4">Rollen</MudText>
         <AuthorizeView Policy="@PermissionCatalog.RolesManage">
             <Authorized>
-                <MudButton Href="/roles/new" Variant="Variant.Filled" Color="Color.Primary">Rolle erstellen</MudButton>
+                <MudButton OnClick="OpenCreateDialogAsync" Variant="Variant.Filled" Color="Color.Primary">Rolle erstellen</MudButton>
             </Authorized>
         </AuthorizeView>
     </MudStack>
+    @if (RolePendingDeletion is not null)
+    {
+        <MudAlert Severity="Severity.Warning">
+            Soll die Rolle „@RolePendingDeletion.Name“ gelöscht werden?
+            <MudButton Class="ml-2" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled"
+                       OnClick="ConfirmDeleteAsync">Löschen</MudButton>
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CancelDelete">Abbrechen</MudButton>
+        </MudAlert>
+    }
     @if (!string.IsNullOrWhiteSpace(Feedback))
     {
         <MudAlert Severity="@FeedbackSeverity" ShowCloseIcon="true">@Feedback</MudAlert>
@@ -44,7 +56,7 @@
                             {
                                 <MudButton Href="@($"/roles/{role.Id}/edit")" Size="Size.Small" Variant="Variant.Text">Bearbeiten</MudButton>
                                 <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text"
-                                           OnClick="@(() => DeleteAsync(role))" Disabled="@(role.AssignedUserCount > 0)">Löschen</MudButton>
+                                           OnClick="@(() => RequestDelete(role))" Disabled="@(role.AssignedUserCount > 0)">Löschen</MudButton>
                             }
                             else
                             {
@@ -103,6 +115,7 @@
     private RoleManagementOptionsResult? ManagementOptions { get; set; }
     private Guid SelectedUserId { get; set; }
     private Guid SelectedRoleId { get; set; }
+    private RoleDetailsResult? RolePendingDeletion { get; set; }
     private bool CanManageRoles { get; set; }
     private bool IsLoading { get; set; }
     private string? Feedback { get; set; }
@@ -160,6 +173,24 @@
         FeedbackSeverity = Severity.Error;
     }
 
+    private async Task OpenCreateDialogAsync()
+    {
+        var dialog = await DialogService.ShowAsync<CreateRoleDialog>(
+            "Rolle erstellen",
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is null || result.Canceled || result.Data is not CreateRoleDialog.CreateRoleDialogResult created)
+        {
+            return;
+        }
+
+        Feedback = created.PermissionError is null
+            ? "Die Rolle wurde erstellt."
+            : $"Die Rolle wurde erstellt, aber nicht alle Berechtigungen konnten zugewiesen werden: {created.PermissionError}";
+        FeedbackSeverity = created.PermissionError is null ? Severity.Success : Severity.Warning;
+        await LoadRolesAsync();
+    }
+
     private async Task AssignRoleAsync()
     {
         var result = await Mediator.SendAsync(new AssignRoleToUserCommand(SelectedUserId, SelectedRoleId));
@@ -186,18 +217,19 @@
         await LoadRolesAsync();
     }
 
-    private async Task DeleteAsync(RoleDetailsResult role)
+    private void RequestDelete(RoleDetailsResult role) => RolePendingDeletion = role;
+
+    private void CancelDelete() => RolePendingDeletion = null;
+
+    private async Task ConfirmDeleteAsync()
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync(
-            "Rolle löschen",
-            $"Soll die Rolle „{role.Name}“ gelöscht werden?",
-            yesText: "Löschen",
-            cancelText: "Abbrechen");
-        if (confirmed is not true)
+        if (RolePendingDeletion is null)
         {
             return;
         }
 
+        var role = RolePendingDeletion;
+        RolePendingDeletion = null;
         var result = await Mediator.SendAsync(new DeleteRoleCommand(role.Id));
         if (!result.IsSuccess)
         {

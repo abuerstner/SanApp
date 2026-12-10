@@ -11,6 +11,7 @@ namespace SanApp.Application.Users;
 public sealed class ResendUserInvitationCommandHandler(
     ICurrentUserAuthorization currentUserAuthorization,
     IRepository<ProgramUser> programUsers,
+    IRepository<UserInvitation> invitations,
     IUserInvitationService invitationService,
     IUnitOfWork unitOfWork)
     : ICommandHandler<ResendUserInvitationCommand, OperationResult<UserInvitationResult>>
@@ -51,6 +52,7 @@ public sealed class ResendUserInvitationCommandHandler(
                     ResultErrorType.Conflict));
             }
 
+            await invitations.AddAsync(invitation, transactionToken).ConfigureAwait(false);
             userForDelivery = programUser;
             invitationForDelivery = invitation;
             return OperationResult.Success();

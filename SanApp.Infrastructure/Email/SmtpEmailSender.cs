@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MimeKit;
 using SanApp.Application.Common.Email;
+using SystemAuthenticationException = System.Security.Authentication.AuthenticationException;
+using MailKitAuthenticationException = MailKit.Security.AuthenticationException;
 using SanApp.Application.Common.Results;
 using SanApp.Domain.Users;
 
@@ -44,13 +46,31 @@ public sealed class SmtpEmailSender(IOptions<SmtpOptions> options, ILogger<SmtpE
             await client.ConnectAsync(
                 _options.Host,
                 _options.Port,
-                _options.EnableSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls,
+                _options.EnableSsl ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.Auto,
                 cancellationToken).ConfigureAwait(false);
-            await client.AuthenticateAsync(_options.UserName, _options.Password, cancellationToken)
-                .ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(_options.UserName)
+                && !string.IsNullOrWhiteSpace(_options.Password))
+            {
+                await client.AuthenticateAsync(
+                    _options.UserName,
+                    _options.Password,
+                    cancellationToken).ConfigureAwait(false);
+            }
             await client.SendAsync(new SendRequest(email), cancellationToken).ConfigureAwait(false);
             await client.DisconnectAsync(true, cancellationToken).ConfigureAwait(false);
             return OperationResult.Success();
+        }
+        catch (SslHandshakeException exception)
+        {
+            logger.LogError(exception, "SMTP SSL/TLS handshake failed during email delivery.");
+        }
+        catch (SystemAuthenticationException exception)
+        {
+            logger.LogError(exception, "SMTP authentication transport failed during email delivery.");
+        }
+        catch (MailKitAuthenticationException exception)
+        {
+            logger.LogError(exception, "SMTP authentication failed during email delivery.");
         }
         catch (SmtpCommandException)
         {

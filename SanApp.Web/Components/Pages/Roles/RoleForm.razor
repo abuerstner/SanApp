@@ -1,14 +1,14 @@
-@page "/roles/new"
 @page "/roles/{RoleId:guid}/edit"
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = PermissionCatalog.RolesManage)]
 @inject IMediator Mediator
 @inject NavigationManager Navigation
+@inject IAuthorizationService AuthorizationService
 
-<PageTitle>@(RoleId.HasValue ? "Rolle bearbeiten" : "Rolle erstellen")</PageTitle>
+<PageTitle>Rolle bearbeiten</PageTitle>
 
 <MudStack Spacing="3">
-    <MudText Typo="Typo.h4">@(RoleId.HasValue ? "Rolle bearbeiten" : "Rolle erstellen")</MudText>
+    <MudText Typo="Typo.h4">Rolle bearbeiten</MudText>
     @if (!string.IsNullOrWhiteSpace(Feedback))
     {
         <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
@@ -25,6 +25,17 @@
                 <ValidationSummary />
                 <MudStack Spacing="2">
                     <MudTextField T="string" Label="Rollenname" @bind-Value="Form.Name" For="@(() => Form.Name)" Required="true" />
+                    @if (CanManagePermissions)
+                    {
+                        <MudText Typo="Typo.h6">Berechtigungen</MudText>
+                        @foreach (var permission in PermissionItems)
+                        {
+                            var key = permission.Key;
+                            <MudCheckBox T="bool" Label="@($"{permission.DisplayNameDe} – {permission.DescriptionDe}")"
+                                         Value="SelectedPermissionKeys.Contains(key)"
+                                         ValueChanged="@((bool isSelected) => SetPermission(key, isSelected))" />
+                        }
+                    }
                     <MudStack Row="true" Spacing="2">
                         <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">Speichern</MudButton>
                         <MudButton Href="/roles" Variant="Variant.Text">Abbrechen</MudButton>
@@ -37,9 +48,16 @@
 
 @code {
     [Parameter]
-    public Guid? RoleId { get; set; }
+    public Guid RoleId { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
     private RoleFormModel Form { get; set; } = new();
+    private IReadOnlyList<PermissionDefinition> PermissionItems { get; set; } = [];
+    private HashSet<string> SelectedPermissionKeys { get; set; } = new(StringComparer.Ordinal);
+    private HashSet<string> OriginalPermissionKeys { get; set; } = new(StringComparer.Ordinal);
+    private bool CanManagePermissions { get; set; }
     private bool IsLoading { get; set; }
     private bool IsSystemProtected { get; set; }
     private string? Feedback { get; set; }
@@ -49,13 +67,29 @@
     {
         Form = new RoleFormModel();
         IsSystemProtected = false;
-        if (!RoleId.HasValue)
+        SelectedPermissionKeys = new HashSet<string>(StringComparer.Ordinal);
+        OriginalPermissionKeys = new HashSet<string>(StringComparer.Ordinal);
+        PermissionItems = [];
+
+        var authenticationState = await AuthenticationStateTask;
+        CanManagePermissions = (await AuthorizationService.AuthorizeAsync(
+            authenticationState.User, PermissionCatalog.PermissionsManage)).Succeeded;
+        if (CanManagePermissions)
         {
-            return;
+            var permissions = await Mediator.QueryAsync(new GetPermissionsQuery());
+            if (permissions.IsSuccess && permissions.Value is not null)
+            {
+                PermissionItems = permissions.Value.Permissions;
+            }
+            else
+            {
+                CanManagePermissions = false;
+                Feedback = permissions.Errors.FirstOrDefault()?.Message ?? "Der Berechtigungskatalog konnte nicht geladen werden.";
+            }
         }
 
         IsLoading = true;
-        var result = await Mediator.QueryAsync(new GetRoleDetailsQuery(RoleId.Value));
+        var result = await Mediator.QueryAsync(new GetRoleDetailsQuery(RoleId));
         IsLoading = false;
         if (!result.IsSuccess || result.Value is null)
         {
@@ -65,27 +99,64 @@
 
         IsSystemProtected = result.Value.IsSystemProtected;
         Form.Name = result.Value.Name;
+        OriginalPermissionKeys = new HashSet<string>(result.Value.PermissionKeys, StringComparer.Ordinal);
+        SelectedPermissionKeys = new HashSet<string>(OriginalPermissionKeys, StringComparer.Ordinal);
+    }
+
+    private void SetPermission(string key, bool isSelected)
+    {
+        if (isSelected)
+        {
+            SelectedPermissionKeys.Add(key);
+        }
+        else
+        {
+            SelectedPermissionKeys.Remove(key);
+        }
+    }
+
+    private async Task<string?> ApplyPermissionChangesAsync(Guid roleId)
+    {
+        if (!CanManagePermissions)
+        {
+            return null;
+        }
+
+        foreach (var key in SelectedPermissionKeys.Except(OriginalPermissionKeys, StringComparer.Ordinal))
+        {
+            var grant = await Mediator.SendAsync(new GrantPermissionToRoleCommand(roleId, key));
+            if (!grant.IsSuccess)
+            {
+                return grant.Errors.FirstOrDefault()?.Message ?? "Die Berechtigung konnte nicht zugewiesen werden.";
+            }
+        }
+
+        foreach (var key in OriginalPermissionKeys.Except(SelectedPermissionKeys, StringComparer.Ordinal))
+        {
+            var revoke = await Mediator.SendAsync(new RevokePermissionFromRoleCommand(roleId, key));
+            if (!revoke.IsSuccess)
+            {
+                return revoke.Errors.FirstOrDefault()?.Message ?? "Die Berechtigung konnte nicht entfernt werden.";
+            }
+        }
+
+        return null;
     }
 
     private async Task SaveAsync()
     {
-        if (RoleId is Guid id)
+        var result = await Mediator.SendAsync(new UpdateRoleCommand(RoleId, Form.Name));
+        if (!result.IsSuccess)
         {
-            var result = await Mediator.SendAsync(new UpdateRoleCommand(id, Form.Name));
-            if (!result.IsSuccess)
-            {
-                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rolle konnte nicht aktualisiert werden.";
-                return;
-            }
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rolle konnte nicht aktualisiert werden.";
+            return;
         }
-        else
+
+        var permissionError = await ApplyPermissionChangesAsync(RoleId);
+        if (permissionError is not null)
         {
-            var result = await Mediator.SendAsync(new CreateRoleCommand(Form.Name));
-            if (!result.IsSuccess)
-            {
-                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Rolle konnte nicht erstellt werden.";
-                return;
-            }
+            Feedback = permissionError;
+            return;
         }
 
         Navigation.NavigateTo("/roles", forceLoad: true);

@@ -60,9 +60,11 @@ public sealed class UserInvitationTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult.Success());
         var unitOfWork = CreateUnitOfWork();
+        var invitationRepository = CreateInvitationRepository();
         var handler = new ResendUserInvitationCommandHandler(
             authorization.Object,
             repository.Object,
+            invitationRepository.Object,
             invitationService.Object,
             unitOfWork.Object);
 
@@ -74,6 +76,9 @@ public sealed class UserInvitationTests
         Assert.Equal(2, result.Value.Generation);
         Assert.Equal(UserInvitationStatus.Superseded, previousInvitation.Status);
         Assert.Equal(UserInvitationStatus.Sent, user.Invitations.Single(invitation => invitation.Generation == 2).Status);
+        invitationRepository.Verify(repository => repository.AddAsync(
+            It.Is<UserInvitation>(invitation => invitation.Generation == 2),
+            It.IsAny<CancellationToken>()), Times.Once);
         unitOfWork.Verify(work => work.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -128,11 +133,13 @@ public sealed class UserInvitationTests
                 It.IsAny<DateTimeOffset>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult.Failure(new ResultError(
-                "Email.Unavailable", "Die Einladung konnte nicht versendet werden.", ResultErrorType.Unavailable)));
+                    "Email.Unavailable", "Die Einladung konnte nicht versendet werden.", ResultErrorType.Unavailable)));
         var unitOfWork = CreateUnitOfWork();
+        var invitationRepository = CreateInvitationRepository();
         var handler = new ResendUserInvitationCommandHandler(
             authorization.Object,
             repository.Object,
+            invitationRepository.Object,
             invitationService.Object,
             unitOfWork.Object);
 
@@ -142,6 +149,9 @@ public sealed class UserInvitationTests
         Assert.False(result.IsSuccess);
         Assert.Contains(result.Errors, error => error.Code == "Email.Unavailable");
         Assert.Equal(UserInvitationStatus.DeliveryFailed, Assert.Single(user.Invitations).Status);
+        invitationRepository.Verify(repository => repository.AddAsync(
+            It.IsAny<UserInvitation>(),
+            It.IsAny<CancellationToken>()), Times.Once);
         unitOfWork.Verify(work => work.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -162,6 +172,16 @@ public sealed class UserInvitationTests
                 It.IsAny<Specification<ProgramUser>>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(user);
+        return repository;
+    }
+
+    private static Mock<IRepository<UserInvitation>> CreateInvitationRepository()
+    {
+        var repository = new Mock<IRepository<UserInvitation>>();
+        repository.Setup(service => service.AddAsync(
+                It.IsAny<UserInvitation>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         return repository;
     }
 
