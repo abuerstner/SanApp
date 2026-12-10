@@ -1,0 +1,21 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+<PageTitle>Übersicht</PageTitle>
+
+<MudPopoverProvider />
+
+<MudText Typo="Typo.h4" GutterBottom="true">Übersicht</MudText>
+<MudText Class="mb-3">Willkommen in der Sanitätsdienstverwaltung.</MudText>
+<MudDatePicker Label="Anzeigedatum" @bind-Date="SelectedDate" />
+
+@code {
+    [PersistentState]
+    public DateTime? SelectedDate { get; set; }
+
+    protected override void OnInitialized()
+    {
+        SelectedDate ??= DateTime.Today;
+    }
+}

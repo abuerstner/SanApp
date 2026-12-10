@@ -15,7 +15,8 @@ Die Solution MUSS .NET 11 und eine Blazor Web App verwenden. Interaktive Kompone
 `@rendermode InteractiveServer` gezielt auf Komponentenebene setzen. Eine globale
 Interaktivität auf App- oder Routes-Ebene sowie andere Render-Modi sind untersagt. .NET Aspire
 MUSS strukturiertes Logging, Distributed Tracing und Telemetrie über alle Schichten hinweg
-integrieren, damit Abläufe schichtübergreifend beobachtbar sind.
+integrieren, damit Abläufe schichtübergreifend beobachtbar sind. Ausgenommen von dieser Regel 
+sind alle Seiten, die Authentifizierungs-Cookies schreiben.
 
 ### II. Clean Architecture, DDD und CQRS
 Die Solution MUSS die Schichten Domain, Application, Infrastructure und Web (oder UI) strikt

@@ -1,0 +1,175 @@
+@page "/users"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.UsersView)]
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>Benutzerverwaltung</PageTitle>
+
+<MudStack Spacing="3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+        <MudText Typo="Typo.h4">Benutzer</MudText>
+        <AuthorizeView Policy="@PermissionCatalog.UsersManage">
+            <Authorized>
+                <MudButton Href="/users/new" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PersonAdd">
+                    Benutzer einladen
+                </MudButton>
+            </Authorized>
+        </AuthorizeView>
+    </MudStack>
+
+    @if (UserPendingDeletion is not null)
+    {
+        <MudAlert Severity="Severity.Warning">
+            Soll das Benutzerkonto von @UserPendingDeletion.FirstName @UserPendingDeletion.LastName vollständig gelöscht werden?
+            <MudButton Class="ml-2" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled"
+                       OnClick="ConfirmDeleteAsync">Löschen</MudButton>
+            <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CancelDelete">Abbrechen</MudButton>
+        </MudAlert>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(Feedback))
+    {
+        <MudAlert Severity="@FeedbackSeverity" ShowCloseIcon="true">@Feedback</MudAlert>
+    }
+
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudTable T="ProgramUserDetailsResult" Items="Users" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Name</MudTh>
+                <MudTh>E-Mail-Adresse</MudTh>
+                <MudTh>Status</MudTh>
+                <MudTh>Aktionen</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="user">
+                <MudTd DataLabel="Name">@user.FirstName @user.LastName</MudTd>
+                <MudTd DataLabel="E-Mail-Adresse">@user.Email</MudTd>
+                <MudTd DataLabel="Status">@GetStatusText(user.Status)</MudTd>
+                <MudTd DataLabel="Aktionen">
+                    <MudStack Row="true" Spacing="1">
+                        <MudButton Href="@($"/users/{user.Id}")" Size="Size.Small" Variant="Variant.Text">Details</MudButton>
+                        <AuthorizeView Policy="@PermissionCatalog.UsersManage">
+                            <Authorized>
+                                <MudButton Href="@($"/users/{user.Id}/edit")" Size="Size.Small" Variant="Variant.Text">Bearbeiten</MudButton>
+                                @if (user.Status == ProgramUserStatus.Active)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Warning"
+                                               OnClick="@(() => LockAsync(user.Id))">Sperren</MudButton>
+                                }
+                                else if (user.Status == ProgramUserStatus.Locked)
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success"
+                                               OnClick="@(() => UnlockAsync(user.Id))">Entsperren</MudButton>
+                                }
+                                else
+                                {
+                                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary"
+                                               OnClick="@(() => ResendInvitationAsync(user.Id))">Einladung erneut senden</MudButton>
+                                }
+                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                           OnClick="@(() => RequestDelete(user))">Löschen</MudButton>
+                            </Authorized>
+                        </AuthorizeView>
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText Class="pa-4">Es sind noch keine Benutzer vorhanden.</MudText>
+            </NoRecordsContent>
+        </MudTable>
+    }
+</MudStack>
+
+@code {
+    private IReadOnlyList<ProgramUserDetailsResult> Users { get; set; } = [];
+    private ProgramUserDetailsResult? UserPendingDeletion { get; set; }
+    private bool IsLoading { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    protected override Task OnInitializedAsync() => LoadUsersAsync();
+
+    private async Task LoadUsersAsync()
+    {
+        IsLoading = true;
+        var result = await Mediator.QueryAsync(new GetProgramUsersQuery());
+        IsLoading = false;
+        if (result.IsSuccess && result.Value is not null)
+        {
+            Users = result.Value.Users;
+            return;
+        }
+
+        Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Benutzer konnten nicht geladen werden.";
+    }
+
+    private async Task LockAsync(Guid id) =>
+        await ExecuteCommandAsync(new LockProgramUserCommand(id), "Der Benutzer wurde gesperrt.");
+
+    private async Task UnlockAsync(Guid id) =>
+        await ExecuteCommandAsync(new UnlockProgramUserCommand(id), "Der Benutzer wurde entsperrt.");
+
+    private async Task ResendInvitationAsync(Guid id) =>
+        await ExecuteCommandAsync(new ResendUserInvitationCommand(id), "Die Einladung wurde erneut versendet.");
+
+    private void RequestDelete(ProgramUserDetailsResult user) => UserPendingDeletion = user;
+
+    private void CancelDelete() => UserPendingDeletion = null;
+
+    private async Task ConfirmDeleteAsync()
+    {
+        if (UserPendingDeletion is null)
+        {
+            return;
+        }
+
+        var user = UserPendingDeletion;
+        UserPendingDeletion = null;
+        await ExecuteCommandAsync(new DeleteProgramUserCommand(user.Id), "Der Benutzer wurde vollständig gelöscht.");
+    }
+
+    private async Task ExecuteCommandAsync<TValue>(
+        Cortex.Mediator.Commands.ICommand<OperationResult<TValue>> command,
+        string successMessage)
+    {
+        var result = await Mediator.SendAsync(command);
+        if (result.IsSuccess)
+        {
+            Feedback = successMessage;
+            FeedbackSeverity = Severity.Success;
+            await LoadUsersAsync();
+            return;
+        }
+
+        Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Aktion konnte nicht ausgeführt werden.";
+        FeedbackSeverity = Severity.Error;
+    }
+
+    private async Task ExecuteCommandAsync(Cortex.Mediator.Commands.ICommand<OperationResult> command, string successMessage)
+    {
+        var result = await Mediator.SendAsync(command);
+        if (result.IsSuccess)
+        {
+            Feedback = successMessage;
+            FeedbackSeverity = Severity.Success;
+            await LoadUsersAsync();
+            return;
+        }
+
+        Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Aktion konnte nicht ausgeführt werden.";
+        FeedbackSeverity = Severity.Error;
+    }
+
+    private static string GetStatusText(ProgramUserStatus status) => status switch
+    {
+        ProgramUserStatus.Invited => "Eingeladen",
+        ProgramUserStatus.Active => "Aktiv",
+        ProgramUserStatus.Locked => "Gesperrt",
+        _ => "Unbekannt"
+    };
+}

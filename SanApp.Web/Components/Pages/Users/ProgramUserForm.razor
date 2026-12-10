@@ -1,0 +1,111 @@
+@page "/users/new"
+@page "/users/{Id:guid}/edit"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.UsersManage)]
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>@(Id.HasValue ? "Benutzer bearbeiten" : "Benutzer einladen")</PageTitle>
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">@(Id.HasValue ? "Benutzer bearbeiten" : "Benutzer einladen")</MudText>
+    @if (!string.IsNullOrWhiteSpace(Feedback))
+    {
+        <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudPaper Class="pa-4">
+            <EditForm Model="Form" OnValidSubmit="SaveAsync">
+                <FluentValidationValidator TModel="ProgramUserFormModel" />
+                <ValidationSummary />
+                <MudStack Spacing="2">
+                    <MudTextField T="string" Label="E-Mail-Adresse" @bind-Value="Form.Email"
+                                  For="@(() => Form.Email)" ReadOnly="@Id.HasValue" Required="true" />
+                    <MudTextField T="string" Label="Vorname" @bind-Value="Form.FirstName"
+                                  For="@(() => Form.FirstName)" Required="true" />
+                    <MudTextField T="string" Label="Nachname" @bind-Value="Form.LastName"
+                                  For="@(() => Form.LastName)" Required="true" />
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">
+                            Speichern
+                        </MudButton>
+                        <MudButton Href="/users" Variant="Variant.Text">Abbrechen</MudButton>
+                    </MudStack>
+                </MudStack>
+            </EditForm>
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    private ProgramUserFormModel Form { get; set; } = new();
+    private bool IsLoading { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Id.HasValue)
+        {
+            Form = new ProgramUserFormModel();
+            return;
+        }
+
+        IsLoading = true;
+        var result = await Mediator.QueryAsync(new GetProgramUserDetailsQuery(Id.Value));
+        IsLoading = false;
+        if (result.IsSuccess && result.Value is not null)
+        {
+            Form = new ProgramUserFormModel
+            {
+                Email = result.Value.Email,
+                FirstName = result.Value.FirstName,
+                LastName = result.Value.LastName
+            };
+            return;
+        }
+
+        Feedback = result.Errors.FirstOrDefault()?.Message ?? "Der Benutzer konnte nicht geladen werden.";
+    }
+
+    private async Task SaveAsync()
+    {
+        if (Id is Guid id)
+        {
+            var updateResult = await Mediator.SendAsync(new UpdateProgramUserCommand(id, Form.FirstName, Form.LastName));
+            if (!updateResult.IsSuccess)
+            {
+                Feedback = updateResult.Errors.FirstOrDefault()?.Message ?? "Der Benutzer konnte nicht aktualisiert werden.";
+                return;
+            }
+        }
+        else
+        {
+            var createResult = await Mediator.SendAsync(new CreateProgramUserCommand(Form.Email, Form.FirstName, Form.LastName));
+            if (!createResult.IsSuccess)
+            {
+                Feedback = createResult.Errors.FirstOrDefault()?.Message ?? "Der Benutzer konnte nicht erstellt werden.";
+                return;
+            }
+        }
+
+        Navigation.NavigateTo("/users", forceLoad: true);
+    }
+
+    public sealed class ProgramUserFormModel
+    {
+        public string Email { get; set; } = string.Empty;
+
+        public string FirstName { get; set; } = string.Empty;
+
+        public string LastName { get; set; } = string.Empty;
+    }
+}

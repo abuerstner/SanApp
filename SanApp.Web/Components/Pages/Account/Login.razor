@@ -1,0 +1,70 @@
+@page "/account/login"
+@attribute [AllowAnonymous]
+@inject Cortex.Mediator.IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>Anmeldung</PageTitle>
+
+<MudPaper Class="pa-6 mx-auto" MaxWidth="MaxWidth.Small" Elevation="2">
+    <MudText Typo="Typo.h4" GutterBottom="true">Anmeldung</MudText>
+    <EditForm Model="Form" OnValidSubmit="HandleLoginAsync" FormName="sign-in">
+        <FluentValidationValidator TModel="SignInFormModel" />
+        <ValidationSummary />
+        <div class="mb-3">
+            <label for="login-email" class="form-label">E-Mail-Adresse</label>
+            <InputText id="login-email" type="email" class="form-control" autocomplete="username"
+                       @bind-Value="Form.Email" />
+        </div>
+        <div class="mb-3">
+            <label for="login-password" class="form-label">Passwort</label>
+            <InputText id="login-password" type="password" class="form-control" autocomplete="current-password"
+                       @bind-Value="Form.Password" />
+        </div>
+        <div class="mb-3">
+            <InputCheckbox id="login-remember-me" @bind-Value="Form.RememberMe" />
+            <label for="login-remember-me">Angemeldet bleiben</label>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(Feedback))
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-4">@Feedback</MudAlert>
+        }
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">
+            Anmelden
+        </MudButton>
+        <MudLink Href="/account/forgot-password" Class="d-block mt-3">Passwort vergessen?</MudLink>
+    </EditForm>
+</MudPaper>
+
+@code {
+    [SupplyParameterFromForm(Name = nameof(Form))]
+    private SignInFormModel? Input { get; set; }
+
+    private SignInFormModel Form => Input ??= new();
+
+    private string? Feedback { get; set;}
+
+    private async Task HandleLoginAsync()
+    {
+        var result = await Mediator.SendAsync(
+                new SanApp.Application.Identity.SignInCommand(Form.Email, Form.Password, Form.RememberMe))
+            .ConfigureAwait(false);
+        if (!result.IsSuccess || result.Value is null)
+        {
+            await InvokeAsync(() => Feedback = result.Errors.FirstOrDefault()?.Message
+                ?? "Die Anmeldung ist fehlgeschlagen.").ConfigureAwait(false);
+            return;
+        }
+
+        var destination = result.Value.MustChangeBootstrapPassword ? "/account/change-bootstrap-password" : "/";
+        await InvokeAsync(() => Navigation.NavigateTo(destination, forceLoad: true)).ConfigureAwait(false);
+    }
+
+    public sealed class SignInFormModel
+    {
+        public string Email { get; set; } = string.Empty;
+
+        public string Password { get; set; } = string.Empty;
+
+        public bool RememberMe { get; set; }
+    }
+}

@@ -1,1 +1,12 @@
-<Solution />
+<Solution>
+  <Project Path="SanApp.AppHost/SanApp.AppHost.csproj" />
+  <Project Path="SanApp.Application.Tests/SanApp.Application.Tests.csproj" />
+  <Project Path="SanApp.Application/SanApp.Application.csproj" />
+  <Project Path="SanApp.Domain.Tests/SanApp.Domain.Tests.csproj" />
+  <Project Path="SanApp.Domain/SanApp.Domain.csproj" />
+  <Project Path="SanApp.Infrastructure.Tests/SanApp.Infrastructure.Tests.csproj" />
+  <Project Path="SanApp.Infrastructure/SanApp.Infrastructure.csproj" />
+  <Project Path="SanApp.ServiceDefaults/SanApp.ServiceDefaults.csproj" />
+  <Project Path="SanApp.Web.Tests/SanApp.Web.Tests.csproj" />
+  <Project Path="SanApp.Web/SanApp.Web.csproj" />
+</Solution>
