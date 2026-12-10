@@ -15,6 +15,7 @@ public sealed class PersistentComponentStateTests
     {
         await using var context = new BunitTestContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
+        context.AddAuthorization();
         context.Services.AddMudServices();
 
         var overview = context.Render<Home>();

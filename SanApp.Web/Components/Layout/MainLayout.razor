@@ -2,20 +2,70 @@
 @inject UserAccessState UserAccessState
 
 <CascadingValue Value="UserAccessState">
-    <MudThemeProvider />
+    <MudThemeProvider Theme="@ApplicationTheme" />
+    <MudPopoverProvider />
+    <MudDialogProvider />
     <MudSnackbarProvider />
 
-    <MudLayout>
-        <MudAppBar Elevation="1">
-            <MudText Typo="Typo.h6">Sanitätsdienstverwaltung</MudText>
+    <MudLayout Class="app-shell">
+        <MudAppBar Elevation="0" Color="Color.Primary" Class="app-header">
+            <MudContainer MaxWidth="MaxWidth.Large" Class="app-header-content">
+                <MudIcon Icon="@Icons.Material.Filled.MedicalServices" Size="Size.Large" Class="brand-icon" />
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.overline" Class="brand-eyebrow">SANITÄTSDIENST</MudText>
+                    <MudText Typo="Typo.h6" Class="brand-title">Einsatzverwaltung</MudText>
+                </MudStack>
+            </MudContainer>
         </MudAppBar>
-        <MudDrawer Open="true" Elevation="1" ClipMode="DrawerClipMode.Always">
-            <NavMenu />
-        </MudDrawer>
-        <MudMainContent Class="px-4 pb-4">
-            <MudContainer MaxWidth="MaxWidth.Large">
-                @Body
+        <MudMainContent Class="app-main">
+            <MudContainer MaxWidth="MaxWidth.Large" Class="app-content">
+                <div class="app-workspace">
+                    <input id="navigation-toggle" type="checkbox" class="navigation-toggle-input"
+                           aria-controls="app-sidebar" />
+                    <label for="navigation-toggle" class="navigation-toggle">
+                        <MudIcon Icon="@Icons.Material.Filled.Menu" />
+                        <span>Navigation</span>
+                    </label>
+                    <aside id="app-sidebar" class="app-sidebar" aria-label="Hauptnavigation">
+                        <MudPaper Class="navigation-panel" Elevation="0" Outlined="true">
+                            <NavMenu />
+                        </MudPaper>
+                    </aside>
+                    <div class="app-content-column">
+                        <section class="page-content">
+                            @Body
+                        </section>
+                        <MudText Typo="Typo.caption" Class="app-footer">Sanitätsdienstverwaltung</MudText>
+                    </div>
+                </div>
             </MudContainer>
         </MudMainContent>
     </MudLayout>
 </CascadingValue>
+
+@code {
+    private static readonly MudTheme ApplicationTheme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#176B6D",
+            Secondary = "#B66C3C",
+            Tertiary = "#718A63",
+            Background = "#F3F6F5",
+            Surface = "#FFFFFF",
+            AppbarBackground = "#123E43",
+            AppbarText = "#FFFFFF",
+            DrawerBackground = "#FFFFFF",
+            DrawerText = "#213B3E",
+            DrawerIcon = "#5E777A",
+            TextPrimary = "#203437",
+            TextSecondary = "#667C7D",
+            LinesDefault = "#DCE6E4",
+            ActionDefault = "#526B6D",
+            Success = "#2D795B",
+            Warning = "#B8792C",
+            Error = "#B64D4D",
+            Info = "#317895"
+        }
+    };
+}

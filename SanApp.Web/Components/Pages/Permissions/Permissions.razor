@@ -6,8 +6,6 @@
 
 <PageTitle>Berechtigungskatalog</PageTitle>
 
-<MudPopoverProvider />
-
 <MudStack Spacing="3">
     <MudText Typo="Typo.h4">Berechtigungen</MudText>
     @if (!string.IsNullOrWhiteSpace(Feedback))
@@ -22,12 +20,15 @@
     {
         @if (CanManagePermissions && Roles.Count > 0)
         {
-            <MudSelect T="Guid" Label="Rolle für Berechtigungszuweisung" Value="SelectedRoleId" ValueChanged="SelectRoleAsync">
-                @foreach (var role in Roles)
-                {
-                    <MudSelectItem Value="@role.Id">@role.Name</MudSelectItem>
-                }
-            </MudSelect>
+            <MudPaper Class="filter-panel pa-4" Elevation="0">
+                <MudText Typo="Typo.subtitle2" GutterBottom="true">Berechtigungen zuweisen</MudText>
+                <MudSelect T="Guid" Label="Rolle für Berechtigungszuweisung" Value="SelectedRoleId" ValueChanged="SelectRoleAsync">
+                    @foreach (var role in Roles)
+                    {
+                        <MudSelectItem Value="@role.Id">@role.Name</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudPaper>
         }
         <MudTable T="PermissionDefinition" Items="PermissionItems" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
             <HeaderContent>

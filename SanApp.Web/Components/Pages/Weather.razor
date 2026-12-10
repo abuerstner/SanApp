@@ -1,40 +1,36 @@
 ﻿@page "/weather"
 @attribute [StreamRendering]
 
-<PageTitle>Weather</PageTitle>
+<PageTitle>Wetterübersicht</PageTitle>
 
-<h1>Weather</h1>
+<MudStack Spacing="3">
+    <MudStack Spacing="1">
+        <MudText Typo="Typo.h4">Wetterübersicht</MudText>
+        <MudText>Beispielansicht für tabellarische Daten.</MudText>
+    </MudStack>
 
-<p>This component demonstrates showing data.</p>
-
-@if (Forecasts is null)
-{
-    <p><em>Loading...</em></p>
-}
-else
-{
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Date</th>
-                <th aria-label="Temperature in Celsius">Temp. (C)</th>
-                <th aria-label="Temperature in Fahrenheit">Temp. (F)</th>
-                <th>Summary</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var forecast in Forecasts)
-            {
-                <tr>
-                    <td>@forecast.Date.ToShortDateString()</td>
-                    <td>@forecast.TemperatureC</td>
-                    <td>@forecast.TemperatureF</td>
-                    <td>@forecast.Summary</td>
-                </tr>
-            }
-        </tbody>
-    </table>
-}
+    @if (Forecasts is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudTable T="WeatherForecast" Items="Forecasts" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Datum</MudTh>
+                <MudTh aria-label="Temperatur in Celsius">Temperatur (°C)</MudTh>
+                <MudTh aria-label="Temperatur in Fahrenheit">Temperatur (°F)</MudTh>
+                <MudTh>Zusammenfassung</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="forecast">
+                <MudTd DataLabel="Datum">@forecast.Date.ToShortDateString()</MudTd>
+                <MudTd DataLabel="Temperatur (°C)">@forecast.TemperatureC</MudTd>
+                <MudTd DataLabel="Temperatur (°F)">@forecast.TemperatureF</MudTd>
+                <MudTd DataLabel="Zusammenfassung">@forecast.Summary</MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+</MudStack>
 
 @code {
     public WeatherForecast[]? Forecasts { get; set; }

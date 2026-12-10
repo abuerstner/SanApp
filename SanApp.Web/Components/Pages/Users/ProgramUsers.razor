@@ -7,7 +7,7 @@
 <PageTitle>Benutzerverwaltung</PageTitle>
 
 <MudStack Spacing="3">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="page-title-row">
         <MudText Typo="Typo.h4">Benutzer</MudText>
         <AuthorizeView Policy="@PermissionCatalog.UsersManage">
             <Authorized>
@@ -51,7 +51,7 @@
                 <MudTd DataLabel="E-Mail-Adresse">@user.Email</MudTd>
                 <MudTd DataLabel="Status">@GetStatusText(user.Status)</MudTd>
                 <MudTd DataLabel="Aktionen">
-                    <MudStack Row="true" Spacing="1">
+                    <MudStack Row="true" Spacing="1" Class="table-actions">
                         <MudButton Href="@($"/users/{user.Id}")" Size="Size.Small" Variant="Variant.Text">Details</MudButton>
                         <AuthorizeView Policy="@PermissionCatalog.UsersManage">
                             <Authorized>

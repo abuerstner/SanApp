@@ -1,29 +1,35 @@
 ﻿@using Microsoft.AspNetCore.Components
 @using SanApp.Application.Permissions
 
-<MudNavMenu>
-    @if (UserAccessState?.SelectedProgramUserId is not null)
-    {
-        <MudText Typo="Typo.caption" Class="px-4">Ein Benutzer ist ausgewählt.</MudText>
-    }
-    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
-        Übersicht
-    </MudNavLink>
-    <AuthorizeView Policy="@PermissionCatalog.UsersView">
-        <Authorized>
-            <MudNavLink Href="users" Icon="@Icons.Material.Filled.People">Benutzer</MudNavLink>
-        </Authorized>
-    </AuthorizeView>
-    <AuthorizeView Policy="@PermissionCatalog.RolesView">
-        <Authorized>
-            <MudNavLink Href="roles" Icon="@Icons.Material.Filled.Badge">Rollen</MudNavLink>
-        </Authorized>
-    </AuthorizeView>
-    <AuthorizeView Policy="@PermissionCatalog.PermissionsView">
-        <Authorized>
-            <MudNavLink Href="permissions" Icon="@Icons.Material.Filled.Security">Berechtigungen</MudNavLink>
-        </Authorized>
-    </AuthorizeView>
+<MudNavMenu Class="app-navigation-menu">
+    <MudText Typo="Typo.overline" Class="navigation-label">Navigation</MudText>
+    <div class="navigation-links">
+        @if (UserAccessState?.SelectedProgramUserId is not null)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined"
+                     Icon="@Icons.Material.Filled.PersonOutline" Class="selected-user-chip">
+                Ein Benutzer ist ausgewählt.
+            </MudChip>
+        }
+        <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
+            Übersicht
+        </MudNavLink>
+        <AuthorizeView Policy="@PermissionCatalog.UsersView">
+            <Authorized>
+                <MudNavLink Href="users" Icon="@Icons.Material.Filled.People">Benutzer</MudNavLink>
+            </Authorized>
+        </AuthorizeView>
+        <AuthorizeView Policy="@PermissionCatalog.RolesView">
+            <Authorized>
+                <MudNavLink Href="roles" Icon="@Icons.Material.Filled.Badge">Rollen</MudNavLink>
+            </Authorized>
+        </AuthorizeView>
+        <AuthorizeView Policy="@PermissionCatalog.PermissionsView">
+            <Authorized>
+                <MudNavLink Href="permissions" Icon="@Icons.Material.Filled.Security">Berechtigungen</MudNavLink>
+            </Authorized>
+        </AuthorizeView>
+    </div>
 </MudNavMenu>
 
 @code {
