@@ -1,0 +1,3 @@
+namespace SanApp.Application.MedicalDevices;
+
+public sealed record MedicalDeviceCreationDefaultsResult(int InspectionIntervalMonths);

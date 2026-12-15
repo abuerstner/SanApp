@@ -1,0 +1,218 @@
+@page "/medical-devices"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesView)]
+@using SanApp.Application.MedicalDevices
+@using SanApp.Domain.MedicalDevices
+@implements IDisposable
+@inject IMediator Mediator
+
+<PageTitle>Medizinprodukte</PageTitle>
+
+<MudPopoverProvider />
+
+<MudStack Spacing="3">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="page-title-row">
+        <MudText Typo="Typo.h4">Medizinprodukte</MudText>
+        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
+            <Authorized><MudButton Href="/medical-devices/create" Variant="Variant.Filled" Color="Color.Primary">Gerät erstellen</MudButton></Authorized>
+        </AuthorizeView>
+    </MudStack>
+
+    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+        <MudTextField T="string" Label="Suche" Value="@SearchText" ValueChanged="SearchChangedAsync" MaxLength="200" />
+        <MudSelect T="DeviceStatus?" Label="Status" Value="@Status" ValueChanged="StatusChangedAsync">
+            <MudSelectItem T="DeviceStatus?" Value="@((DeviceStatus?)null)">Alle Status</MudSelectItem>
+            @foreach (var status in Enum.GetValues<DeviceStatus>())
+            {
+                <MudSelectItem T="DeviceStatus?" Value="@((DeviceStatus?)status)">@StatusText(status)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="Guid?" Label="Kategorie" Value="@CategoryId" ValueChanged="CategoryChangedAsync">
+            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Alle Kategorien</MudSelectItem>
+            @foreach (var category in Categories)
+            {
+                <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@category.Name@(category.IsActive ? string.Empty : " (inaktiv)")</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField T="string" Label="Standort / Zuordnung" Value="@Location" ValueChanged="LocationChangedAsync" MaxLength="200" />
+        <MudSelect T="string" Label="Sortieren nach" Value="@SortBy" ValueChanged="SortChangedAsync">
+            <MudSelectItem T="string" Value="@("InventoryNumber")">Inventarnummer</MudSelectItem>
+            <MudSelectItem T="string" Value="@("DueDate")">Prüfung fällig am</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Category")">Kategorie</MudSelectItem>
+        </MudSelect>
+        <MudSwitch T="bool" Label="Absteigend" Value="@Descending" ValueChanged="DirectionChangedAsync" />
+    </MudStack>
+
+    @if (Error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@Error</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (Error is null)
+    {
+        <MudTable T="MedicalDeviceResult" Items="Devices" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Inventarnummer</MudTh><MudTh>Gerät</MudTh><MudTh>Kategorie</MudTh>
+                <MudTh>Standort / Zuordnung</MudTh><MudTh>Status</MudTh><MudTh>Prüfung fällig am</MudTh><MudTh>Aktionen</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="device">
+                <MudTd DataLabel="Inventarnummer">@device.InventoryNumber</MudTd>
+                <MudTd DataLabel="Gerät">@device.Manufacturer @device.Model</MudTd>
+                <MudTd DataLabel="Kategorie">@device.Category</MudTd>
+                <MudTd DataLabel="Standort / Zuordnung">@device.LocationLabel</MudTd>
+                <MudTd DataLabel="Status">@StatusText(device.Status)@(!device.IsOperational && !device.IsDecommissioned ? " / Gesperrt" : "")</MudTd>
+                <MudTd DataLabel="Prüfung fällig am">@FormatDate(device.NextInspectionDueDate)</MudTd>
+                <MudTd DataLabel="Aktionen">
+                    <MudStack Row="true" Spacing="1" Class="table-actions">
+                        <MudButton Href="@($"/medical-devices/{device.Id}")" Size="Size.Small">Details</MudButton>
+                        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
+                            <Authorized>
+                                @if (!device.IsDecommissioned)
+                                {
+                                    <MudButton Href="@($"/medical-devices/{device.Id}/edit")" Size="Size.Small">Bearbeiten</MudButton>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesInspect">
+                            <Authorized>
+                                @if (!device.IsDecommissioned)
+                                {
+                                    <MudButton Href="@($"/medical-devices/{device.Id}/inspect")" Size="Size.Small">Prüfen</MudButton>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                    </MudStack>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Class="pa-4">Keine Medizinprodukte gefunden.</MudText></NoRecordsContent>
+        </MudTable>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudButton Disabled="@(PageNumber <= 1)" OnClick="PreviousPageAsync">Zurück</MudButton>
+            <MudText>Seite @PageNumber von @TotalPages (@TotalCount Geräte)</MudText>
+            <MudButton Disabled="@(PageNumber >= TotalPages)" OnClick="NextPageAsync">Weiter</MudButton>
+        </MudStack>
+    }
+</MudStack>
+
+@code {
+    [PersistentState] public string? SearchText { get; set; }
+    [PersistentState] public DeviceStatus? Status { get; set; }
+    [PersistentState] public Guid? CategoryId { get; set; }
+    [PersistentState] public string? Location { get; set; }
+    [PersistentState] public string? SortBy { get; set; }
+    [PersistentState] public bool Descending { get; set; }
+    [PersistentState] public int PageNumber { get; set; }
+
+    private const int PageSize = 50;
+    private IReadOnlyList<MedicalDeviceResult> Devices { get; set; } = [];
+    private IReadOnlyList<MedicalDeviceCategoryResult> Categories { get; set; } = [];
+    private int TotalCount { get; set; }
+    private int TotalPages => Math.Max(1, (int)Math.Min(100_000L, ((long)TotalCount + PageSize - 1) / PageSize));
+    private bool IsLoading { get; set; }
+    private string? Error { get; set; }
+    private int _loadVersion;
+    private bool _disposed;
+    private Timer? _refreshTimer;
+
+    protected override Task OnInitializedAsync()
+    {
+        SortBy ??= "InventoryNumber";
+        PageNumber = Math.Clamp(PageNumber, 1, 100_000);
+        _refreshTimer = new Timer(_ =>
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (_disposed) return;
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        return InitializeAsync();
+    }
+
+    private async Task InitializeAsync()
+    {
+        try
+        {
+            var categories = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(IncludeInactive: true));
+            if (categories.IsSuccess && categories.Value is not null)
+            {
+                Categories = categories.Value.Categories;
+            }
+        }
+        catch (Exception)
+        {
+            Categories = [];
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++_loadVersion;
+        IsLoading = true;
+        Error = null;
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetMedicalDevicesQuery(
+                SearchText, Status, CategoryId, Location, SortBy, Descending, PageNumber, PageSize));
+            if (_disposed || version != _loadVersion) return;
+            if (result.IsSuccess && result.Value is not null)
+            {
+                TotalCount = result.Value.TotalCount;
+                if (PageNumber > TotalPages)
+                {
+                    PageNumber = TotalPages;
+                    await LoadAsync();
+                    return;
+                }
+                Devices = result.Value.Devices;
+            }
+            else
+            {
+                Devices = [];
+                Error = result.Errors.FirstOrDefault()?.Message ?? "Die Geräteliste konnte nicht geladen werden.";
+            }
+        }
+        catch (Exception)
+        {
+            if (_disposed || version != _loadVersion) return;
+            Devices = [];
+            Error = "Die Geräteliste konnte nicht geladen werden.";
+        }
+        finally
+        {
+            if (!_disposed && version == _loadVersion) IsLoading = false;
+        }
+    }
+
+    private Task FilterChangedAsync() { PageNumber = 1; return LoadAsync(); }
+    private Task SearchChangedAsync(string value) { SearchText = value; return FilterChangedAsync(); }
+    private Task StatusChangedAsync(DeviceStatus? value) { Status = value; return FilterChangedAsync(); }
+    private Task CategoryChangedAsync(Guid? value) { CategoryId = value; return FilterChangedAsync(); }
+    private Task LocationChangedAsync(string value) { Location = value; return FilterChangedAsync(); }
+    private Task SortChangedAsync(string value) { SortBy = value; return FilterChangedAsync(); }
+    private Task DirectionChangedAsync(bool value) { Descending = value; return FilterChangedAsync(); }
+    private Task PreviousPageAsync() { if (PageNumber > 1) PageNumber--; return LoadAsync(); }
+    private Task NextPageAsync() { if (PageNumber < TotalPages) PageNumber++; return LoadAsync(); }
+    private static string FormatDate(DateOnly date) => date.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"));
+    private static string StatusText(DeviceStatus status) => status switch
+    {
+        DeviceStatus.Operational => "Betriebsbereit",
+        DeviceStatus.DueSoon => "Bald fällig",
+        DeviceStatus.Overdue => "Überfällig",
+        DeviceStatus.Defective => "Defekt",
+        DeviceStatus.Decommissioned => "Ausgemustert",
+        _ => "Unbekannt"
+    };
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _refreshTimer?.Dispose();
+    }
+}

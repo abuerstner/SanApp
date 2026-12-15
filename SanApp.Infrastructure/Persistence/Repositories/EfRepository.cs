@@ -22,6 +22,17 @@ public sealed class EfRepository<TEntity>(AppDbContext dbContext, SpecificationE
         evaluator.GetQuery(dbContext.Set<TEntity>(), specification)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<int> CountAsync(Specification<TEntity> specification, CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.Set<TEntity>().AsQueryable();
+        if (specification.Criteria is not null)
+        {
+            query = query.Where(specification.Criteria);
+        }
+
+        return query.CountAsync(cancellationToken);
+    }
+
     public async Task AddAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);

@@ -1,0 +1,225 @@
+@page "/medical-devices/{Id:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesView)]
+@using SanApp.Application.MedicalDevices
+@using SanApp.Domain.MedicalDevices
+@implements IDisposable
+@inject IMediator Mediator
+@inject IServiceProvider Services
+
+<PageTitle>Medizinprodukt</PageTitle>
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">Medizinprodukt</MudText>
+    <MudButton Href="/medical-devices">Zur Übersicht</MudButton>
+    @if (Feedback is not null)
+    {
+        <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (Device is not null)
+    {
+        <MudText Typo="Typo.h5">@Device.Manufacturer @Device.Model (@Device.InventoryNumber)</MudText>
+        <MudText>Status: @StatusText(Device.Status) — @(Device.IsOperational ? "Betriebsbereit" : "Nicht betriebsbereit")</MudText>
+        @if (Device.IsManuallyLocked) { <MudText>Manuell gesperrt</MudText> }
+        @if (Device.IsInspectionLocked) { <MudText>Wegen nicht bestandener Prüfung gesperrt</MudText> }
+        @if (Device.Status == DeviceStatus.Overdue) { <MudText>Wegen überfälliger Prüfung gesperrt</MudText> }
+        <MudText>Seriennummer: @Device.SerialNumber</MudText>
+        <MudText>Kategorie: @Device.Category</MudText>
+        <MudText>Beschaffung / Inbetriebnahme: @FormatDate(Device.AcquisitionOrCommissioningDate)</MudText>
+        <MudText>Standort / Zuordnung: @Device.LocationLabel (@AssignmentText(Device.AssignmentType))</MudText>
+        @if (!string.IsNullOrWhiteSpace(Device.LocationReference)) { <MudText>Referenz: @Device.LocationReference</MudText> }
+        <MudText>Prüfintervall: @Device.InspectionIntervalMonths Monate</MudText>
+        <MudText>Nächste Prüfung: @FormatDate(Device.NextInspectionDueDate)</MudText>
+
+        @if (!Device.IsDecommissioned)
+        {
+            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
+                    <Authorized>
+                        <MudButton Href="@($"/medical-devices/{Device.Id}/edit")">Bearbeiten</MudButton>
+                        @if (Device.IsManuallyLocked)
+                        {
+                            <MudButton Disabled="@IsExecuting" OnClick="@(() => PendingAction = DeviceAction.Unlock)">Entsperren</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Disabled="@IsExecuting" OnClick="@(() => PendingAction = DeviceAction.Lock)">Sperren</MudButton>
+                        }
+                        <MudButton Disabled="@IsExecuting" Color="Color.Error" OnClick="@(() => PendingAction = DeviceAction.Decommission)">Ausmustern</MudButton>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesInspect">
+                    <Authorized><MudButton Href="@($"/medical-devices/{Device.Id}/inspect")">Prüfen</MudButton></Authorized>
+                </AuthorizeView>
+            </MudStack>
+        }
+
+        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
+            <Authorized>
+                @if (PendingAction is not null && !Device.IsDecommissioned)
+                {
+                    <MudAlert Severity="Severity.Warning">
+                        @ConfirmationText(PendingAction.Value)
+                        @if (PendingAction == DeviceAction.Unlock)
+                        {
+                            <span> Andere Sperrgründe, insbesondere eine nicht bestandene oder überfällige Prüfung, bleiben bestehen.</span>
+                        }
+                        <MudButton Disabled="@IsExecuting" Color="Color.Error" Variant="Variant.Filled" OnClick="ConfirmAsync">Bestätigen</MudButton>
+                        <MudButton Disabled="@IsExecuting" OnClick="@(() => PendingAction = null)">Abbrechen</MudButton>
+                    </MudAlert>
+                }
+            </Authorized>
+        </AuthorizeView>
+
+        <MudText Typo="Typo.h5">Prüfhistorie</MudText>
+        <MudTable T="DeviceInspectionResult" Items="@Device.Inspections.Reverse()" Dense="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent><MudTh>Prüfdatum</MudTh><MudTh>Prüfer / Organisation</MudTh><MudTh>Ergebnis</MudTh><MudTh>Prüfung / Hinweise</MudTh><MudTh>Nächste Prüfung</MudTh></HeaderContent>
+            <RowTemplate Context="inspection">
+                <MudTd DataLabel="Prüfdatum">@FormatDate(inspection.InspectionDate)</MudTd>
+                <MudTd DataLabel="Prüfer / Organisation">@inspection.InspectorOrOrganization</MudTd>
+                <MudTd DataLabel="Ergebnis">@OutcomeText(inspection.Outcome)</MudTd>
+                <MudTd DataLabel="Prüfung / Hinweise">@inspection.InspectionTypeAndNotes</MudTd>
+                <MudTd DataLabel="Nächste Prüfung">@FormatDate(inspection.NextInspectionDueDate)</MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Class="pa-4">Noch keine Prüfungen erfasst.</MudText></NoRecordsContent>
+        </MudTable>
+    }
+</MudStack>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private MedicalDeviceResult? Device { get; set; }
+    private DeviceAction? PendingAction { get; set; }
+    private bool IsLoading { get; set; }
+    private bool IsExecuting { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private int _loadVersion;
+    private bool _disposed;
+    private Timer? _refreshTimer;
+
+    protected override void OnInitialized()
+    {
+        _refreshTimer = new Timer(_ =>
+        {
+            _ = InvokeAsync(async () =>
+            {
+                if (_disposed || IsExecuting) return;
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        Device = null;
+        PendingAction = null;
+        Feedback = null;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var version = ++_loadVersion;
+        IsLoading = true;
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetMedicalDeviceByIdQuery(Id));
+            if (_disposed || version != _loadVersion) return;
+            Device = result.IsSuccess ? result.Value : null;
+            if (Device is null)
+            {
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Das Gerät konnte nicht geladen werden.";
+                FeedbackSeverity = Severity.Error;
+            }
+        }
+        catch (Exception)
+        {
+            if (_disposed || version != _loadVersion) return;
+            Device = null;
+            Feedback = "Das Gerät konnte nicht geladen werden.";
+            FeedbackSeverity = Severity.Error;
+        }
+        finally
+        {
+            if (!_disposed && version == _loadVersion) IsLoading = false;
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (PendingAction is null || Device is null || IsExecuting) return;
+        var action = PendingAction.Value;
+        var id = Device.Id;
+        PendingAction = null;
+        IsExecuting = true;
+        try
+        {
+            Cortex.Mediator.Commands.ICommand<OperationResult> command = action switch
+            {
+                DeviceAction.Lock => new LockMedicalDeviceCommand(id),
+                DeviceAction.Unlock => new UnlockMedicalDeviceCommand(id),
+                _ => new DecommissionMedicalDeviceCommand(id)
+            };
+            var result = await Mediator.SendAsync(command);
+            if (_disposed || Id != id) return;
+            Feedback = result.IsSuccess ? SuccessText(action) : result.Errors.FirstOrDefault()?.Message ?? "Die Aktion konnte nicht ausgeführt werden.";
+            FeedbackSeverity = result.IsSuccess ? Severity.Success : Severity.Error;
+            if (result.IsSuccess)
+            {
+                (Services.GetService(typeof(MedicalDeviceChangeNotifier)) as MedicalDeviceChangeNotifier)?.NotifyChanged();
+            }
+            await LoadAsync();
+        }
+        catch (Exception)
+        {
+            if (_disposed || Id != id) return;
+            Feedback = "Die Aktion konnte nicht ausgeführt werden.";
+            FeedbackSeverity = Severity.Error;
+            await LoadAsync();
+        }
+        finally { IsExecuting = false; }
+    }
+
+    private enum DeviceAction { Lock, Unlock, Decommission }
+    private static string ConfirmationText(DeviceAction action) => action switch
+    {
+        DeviceAction.Lock => "Soll das Gerät gesperrt werden?",
+        DeviceAction.Unlock => "Soll die manuelle Sperre aufgehoben werden?",
+        _ => "Soll das Gerät endgültig ausgemustert werden?"
+    };
+    private static string SuccessText(DeviceAction action) => action switch
+    {
+        DeviceAction.Lock => "Das Gerät wurde manuell gesperrt.",
+        DeviceAction.Unlock => "Die manuelle Sperre wurde aufgehoben.",
+        _ => "Das Gerät wurde ausgemustert."
+    };
+    private static string FormatDate(DateOnly date) => date.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"));
+    private static string StatusText(DeviceStatus status) => status switch
+    {
+        DeviceStatus.Operational => "Betriebsbereit", DeviceStatus.DueSoon => "Bald fällig",
+        DeviceStatus.Overdue => "Überfällig", DeviceStatus.Defective => "Defekt",
+        DeviceStatus.Decommissioned => "Ausgemustert", _ => "Unbekannt"
+    };
+    private static string AssignmentText(DeviceAssignmentType type) => type switch
+    {
+        DeviceAssignmentType.FreeText => "Freitext", DeviceAssignmentType.StorageLocation => "Lagerort",
+        DeviceAssignmentType.Vehicle => "Fahrzeug", DeviceAssignmentType.Event => "Veranstaltung", _ => "Unbekannt"
+    };
+    private static string OutcomeText(InspectionOutcome outcome) => outcome switch
+    {
+        InspectionOutcome.Passed => "Bestanden", InspectionOutcome.PassedWithDeficiencies => "Mit Mängeln bestanden",
+        InspectionOutcome.Failed => "Nicht bestanden", _ => "Unbekannt"
+    };
+    public void Dispose()
+    {
+        _disposed = true;
+        _refreshTimer?.Dispose();
+    }
+}

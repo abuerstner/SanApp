@@ -10,8 +10,20 @@ namespace SanApp.Web.Authorization;
 public sealed class OperationCurrentUserContext(OperationScope operationScope, IServiceProvider services)
     : ICurrentUserContext
 {
-    public Task<Guid?> GetIdentityUserIdAsync(CancellationToken cancellationToken = default) =>
-        Resolve().GetIdentityUserIdAsync(cancellationToken);
+    public Task<Guid?> GetIdentityUserIdAsync(CancellationToken cancellationToken = default)
+    {
+        ICurrentUserContext context;
+        try
+        {
+            context = Resolve();
+        }
+        catch (ObjectDisposedException) when (operationScope.CallerServices is not null)
+        {
+            return Task.FromResult<Guid?>(null);
+        }
+
+        return context.GetIdentityUserIdAsync(cancellationToken);
+    }
 
     private ICurrentUserContext Resolve() =>
         operationScope.CallerServices is { } caller

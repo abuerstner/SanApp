@@ -1,0 +1,19 @@
+@page "/settings"
+@rendermode InteractiveServer
+@attribute [Authorize]
+
+<PageTitle>Einstellungen</PageTitle>
+
+<SettingsOptionsLayout>
+    <MudStack Spacing="2">
+        <MudText Typo="Typo.h5">Einstellungen</MudText>
+        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesConfigure">
+            <Authorized>
+                <MudText>Wählen Sie links einen Einstellungsbereich aus.</MudText>
+            </Authorized>
+            <NotAuthorized>
+                <MudText>Für Ihr Konto sind derzeit keine Einstellungsbereiche freigeschaltet.</MudText>
+            </NotAuthorized>
+        </AuthorizeView>
+    </MudStack>
+</SettingsOptionsLayout>

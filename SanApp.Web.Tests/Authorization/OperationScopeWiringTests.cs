@@ -47,6 +47,54 @@ public sealed class OperationScopeWiringTests
     }
 
     [Fact]
+    public async Task Mediator_uses_the_current_scope_after_an_earlier_caller_is_disposed()
+    {
+        var identityUserId = Guid.NewGuid();
+        var services = new ServiceCollection();
+        services.AddHttpContextAccessor();
+        services.AddCortexMediator([typeof(OperationScopeWiringTests)], _ => { });
+        services.AddOperationScopedMediator();
+        services.AddScoped<AuthenticationStateProvider>(_ => new FixedAuthenticationStateProvider(identityUserId));
+        services.AddScoped<AuthenticationStateCurrentUserContext>();
+        services.AddScoped<ICurrentUserContext, OperationCurrentUserContext>();
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+
+        await using (var first = provider.CreateAsyncScope())
+        {
+            var firstMediator = first.ServiceProvider.GetRequiredService<IMediator>();
+            Assert.Equal(identityUserId, await firstMediator.QueryAsync(new CurrentUserProbeQuery(), Xunit.TestContext.Current.CancellationToken));
+        }
+
+        await using var second = provider.CreateAsyncScope();
+        var secondMediator = second.ServiceProvider.GetRequiredService<IMediator>();
+        Assert.Equal(identityUserId, await secondMediator.QueryAsync(new CurrentUserProbeQuery(), Xunit.TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Mediator_operation_fails_closed_when_caller_scope_is_disposed_mid_query()
+    {
+        var services = new ServiceCollection();
+        services.AddHttpContextAccessor();
+        services.AddCortexMediator([typeof(OperationScopeWiringTests)], _ => { });
+        services.AddOperationScopedMediator();
+        services.AddScoped<AuthenticationStateProvider>(_ => new FixedAuthenticationStateProvider(Guid.NewGuid()));
+        services.AddScoped<AuthenticationStateCurrentUserContext>();
+        services.AddScoped<ICurrentUserContext, OperationCurrentUserContext>();
+        var gate = new QueryGate();
+        services.AddSingleton(gate);
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        var caller = provider.CreateAsyncScope();
+        var mediator = caller.ServiceProvider.GetRequiredService<IMediator>();
+
+        var pendingQuery = mediator.QueryAsync(new DelayedCurrentUserProbeQuery(), TestContext.Current.CancellationToken);
+        await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await caller.DisposeAsync();
+        gate.Continue.TrySetResult();
+
+        Assert.Null(await pendingQuery);
+    }
+
+    [Fact]
     public async Task Persistence_services_resolve_per_operation_with_a_context_of_their_own()
     {
         var configuration = new ConfigurationBuilder()
@@ -82,6 +130,25 @@ public sealed class OperationScopeWiringTests
     }
 
     public sealed record CurrentUserProbeQuery : IQuery<Guid?>;
+
+    public sealed record DelayedCurrentUserProbeQuery : IQuery<Guid?>;
+
+    public sealed class QueryGate
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    public sealed class DelayedCurrentUserProbeQueryHandler(ICurrentUserContext currentUserContext, QueryGate gate)
+        : IQueryHandler<DelayedCurrentUserProbeQuery, Guid?>
+    {
+        public async Task<Guid?> Handle(DelayedCurrentUserProbeQuery query, CancellationToken cancellationToken)
+        {
+            gate.Started.TrySetResult();
+            await gate.Continue.Task.WaitAsync(cancellationToken);
+            return await currentUserContext.GetIdentityUserIdAsync(cancellationToken);
+        }
+    }
 
     public sealed class CurrentUserProbeQueryHandler(ICurrentUserContext currentUserContext)
         : IQueryHandler<CurrentUserProbeQuery, Guid?>

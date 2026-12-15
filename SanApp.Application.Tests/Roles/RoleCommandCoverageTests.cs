@@ -90,7 +90,13 @@ public sealed class RoleCommandCoverageTests
         var result = await handler.Handle(new GetPermissionsQuery(), CancellationToken.None).ConfigureAwait(true);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(PermissionCatalog.All, Assert.IsType<PermissionListResult>(result.Value).Permissions);
+        var permissions = Assert.IsType<PermissionListResult>(result.Value).Permissions;
+        Assert.Equal(PermissionCatalog.All, permissions);
+        Assert.Contains(permissions, permission => permission.Key == PermissionCatalog.MedicalDevicesView);
+        Assert.Contains(permissions, permission => permission.Key == PermissionCatalog.MedicalDevicesManage);
+        Assert.Contains(permissions, permission => permission.Key == PermissionCatalog.MedicalDevicesInspect);
+        Assert.Contains(permissions, permission => permission.Key == PermissionCatalog.MedicalDevicesConfigure);
+        Assert.Contains(permissions, permission => permission.Key == PermissionCatalog.MedicalDevicesNotifications);
     }
 
     private static Mock<ICurrentUserAuthorization> CreateAuthorization(string permission)

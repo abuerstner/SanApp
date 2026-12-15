@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Domain.Common;
@@ -33,6 +34,32 @@ public sealed class EfUnitOfWork(AppDbContext dbContext, IDomainEventDispatcher 
     {
         ArgumentNullException.ThrowIfNull(operation);
 
+        try
+        {
+            return await ExecuteInTransactionCoreAsync(operation, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PostgresException exception) when (IsSerializationConflict(exception))
+        {
+            dbContext.ChangeTracker.Clear();
+            return ConcurrentChangeConflict();
+        }
+        catch (DbUpdateException exception) when (
+            exception.InnerException is PostgresException postgresException && IsSerializationConflict(postgresException))
+        {
+            dbContext.ChangeTracker.Clear();
+            return ConcurrentChangeConflict();
+        }
+        catch
+        {
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    private async Task<OperationResult> ExecuteInTransactionCoreAsync(
+        Func<CancellationToken, Task<OperationResult>> operation,
+        CancellationToken cancellationToken)
+    {
         await using var transaction = await dbContext.Database
             .BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken)
             .ConfigureAwait(false);
@@ -40,6 +67,7 @@ public sealed class EfUnitOfWork(AppDbContext dbContext, IDomainEventDispatcher 
         if (!result.IsSuccess)
         {
             await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            dbContext.ChangeTracker.Clear();
             return result;
         }
 
@@ -47,7 +75,20 @@ public sealed class EfUnitOfWork(AppDbContext dbContext, IDomainEventDispatcher 
             .Select(entry => entry.Entity)
             .ToArray();
         var domainEvents = aggregates.SelectMany(aggregate => aggregate.DomainEvents).ToArray();
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException exception) when (IsMedicalDeviceInventoryNumberConflict(exception))
+        {
+            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+            dbContext.ChangeTracker.Clear();
+            return OperationResult.Failure(new ResultError(
+                "MedicalDevices.InventoryNumberAlreadyExists",
+                "Ein Gerät mit dieser Inventarnummer ist bereits vorhanden.",
+                ResultErrorType.Conflict));
+        }
+
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         foreach (var aggregate in aggregates)
@@ -58,4 +99,19 @@ public sealed class EfUnitOfWork(AppDbContext dbContext, IDomainEventDispatcher 
         await eventDispatcher.DispatchAsync(domainEvents, cancellationToken).ConfigureAwait(false);
         return result;
     }
+
+    private static bool IsMedicalDeviceInventoryNumberConflict(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_MedicalDevices_NormalizedInventoryNumber"
+        };
+
+    private static bool IsSerializationConflict(PostgresException exception) =>
+        exception.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected;
+
+    private static OperationResult ConcurrentChangeConflict() => OperationResult.Failure(new ResultError(
+        "Common.ConcurrentChange",
+        "Die Änderung kollidiert mit einer gleichzeitigen Änderung. Bitte versuchen Sie es erneut.",
+        ResultErrorType.Conflict));
 }

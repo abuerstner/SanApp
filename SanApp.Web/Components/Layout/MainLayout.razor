@@ -3,7 +3,6 @@
 
 <CascadingValue Value="UserAccessState">
     <MudThemeProvider Theme="@ApplicationTheme" />
-    <MudPopoverProvider />
     <MudDialogProvider />
     <MudSnackbarProvider />
 
@@ -32,6 +31,7 @@
                         </MudPaper>
                     </aside>
                     <div class="app-content-column">
+                        <MedicalDeviceNotificationBanner @rendermode="InteractiveServer" />
                         <section class="page-content">
                             @Body
                         </section>

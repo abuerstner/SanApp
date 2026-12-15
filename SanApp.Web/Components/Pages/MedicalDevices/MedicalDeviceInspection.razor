@@ -1,0 +1,222 @@
+@page "/medical-devices/{Id:guid}/inspect"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesInspect)]
+@using SanApp.Application.MedicalDevices
+@using SanApp.Domain.MedicalDevices
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+@inject IAuthorizationService AuthorizationService
+@inject IServiceProvider Services
+
+<PageTitle>Geräteprüfung erfassen</PageTitle>
+
+<MudPopoverProvider />
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">Geräteprüfung erfassen</MudText>
+    @if (Feedback is not null)
+    {
+        <MudAlert Severity="@(Saved ? Severity.Success : Severity.Error)">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (IsReady && Form is not null && !Saved)
+    {
+        @if (Device is not null)
+        {
+            <MudText>Gerät: @Device.InventoryNumber – @Device.Manufacturer @Device.Model</MudText>
+        }
+        @if (Device?.IsDecommissioned == true)
+        {
+            <MudAlert Severity="Severity.Warning">Ausgemusterte Geräte können nicht mehr geprüft werden.</MudAlert>
+        }
+        else
+        {
+            <MudPaper Class="form-card pa-4">
+                <EditForm Model="Form" OnSubmit="SaveAsync" FormName="medical-device-inspection">
+                    <MudStack Spacing="2">
+                        <MudDatePicker Label="Prüfdatum" @bind-Date="Form.InspectionDate" Culture="@GermanCulture" Required="true" />
+                        <MudTextField T="string" Label="Prüfer oder Organisation" @bind-Value="Form.InspectorOrOrganization" Required="true" />
+                        <MudSelect T="InspectionOutcome?" Label="Prüfergebnis" @bind-Value="Form.Outcome" Required="true">
+                            <MudSelectItem T="InspectionOutcome?" Value="@InspectionOutcome.Passed">Bestanden</MudSelectItem>
+                            <MudSelectItem T="InspectionOutcome?" Value="@InspectionOutcome.PassedWithDeficiencies">Mit Mängeln bestanden</MudSelectItem>
+                            <MudSelectItem T="InspectionOutcome?" Value="@InspectionOutcome.Failed">Nicht bestanden</MudSelectItem>
+                        </MudSelect>
+                        <MudTextField T="string" Label="Prüfungsart und Bemerkungen" @bind-Value="Form.InspectionTypeAndNotes" Lines="3" Required="true" />
+                        <MudStack Row="true" Spacing="2">
+                            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsSaving">Prüfung speichern</MudButton>
+                            <MudButton Href="@(Device is null ? "/" : $"/medical-devices/{Id}")" Variant="Variant.Text">Abbrechen</MudButton>
+                        </MudStack>
+                    </MudStack>
+                </EditForm>
+            </MudPaper>
+        }
+    }
+</MudStack>
+
+@code {
+    private static readonly CultureInfo GermanCulture = CultureInfo.GetCultureInfo("de-DE");
+    private int _loadVersion;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    [PersistentState]
+    public InspectionFormModel? Form { get; set; }
+
+    private MedicalDeviceResult? Device { get; set; }
+    private bool IsReady { get; set; }
+    private bool Saved { get; set; }
+    private bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+    private string? Feedback { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var version = ++_loadVersion;
+        var id = Id;
+        IsLoading = true;
+        IsReady = false;
+        Saved = false;
+        Feedback = null;
+        if (!await HasPermissionAsync(PermissionCatalog.MedicalDevicesInspect))
+        {
+            if (version != _loadVersion) return;
+            Device = null;
+            Form = null;
+            IsLoading = false;
+            Feedback = "Sie sind nicht berechtigt, dieses Formular zu öffnen.";
+            return;
+        }
+
+        if (version != _loadVersion) return;
+        var canView = await HasPermissionAsync(PermissionCatalog.MedicalDevicesView);
+        if (version != _loadVersion) return;
+        if (!canView)
+        {
+            Device = null;
+            if (Form is null || Form.DeviceId != id)
+            {
+                Form = new InspectionFormModel { DeviceId = id };
+            }
+            IsReady = true;
+            IsLoading = false;
+            return;
+        }
+        if (Device?.Id == id)
+        {
+            IsReady = true;
+            IsLoading = false;
+            return;
+        }
+
+        Device = null;
+        var result = await Mediator.QueryAsync(new GetMedicalDeviceByIdQuery(id));
+        if (version != _loadVersion) return;
+        if (!result.IsSuccess || result.Value is null)
+        {
+            Form = null;
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Das Gerät konnte nicht geladen werden.";
+        }
+        else
+        {
+            Device = result.Value;
+            if (Form is null || Form.DeviceId != id)
+            {
+                Form = new InspectionFormModel { DeviceId = id };
+            }
+            IsReady = true;
+        }
+        IsLoading = false;
+    }
+
+    private async Task<bool> HasPermissionAsync(string policy)
+    {
+        var state = await AuthenticationStateTask;
+        return (await AuthorizationService.AuthorizeAsync(state.User, policy)).Succeeded;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsSaving || !IsReady || Device?.IsDecommissioned == true || Form is null || Form.DeviceId != Id) return;
+        var version = _loadVersion;
+        var id = Id;
+        var form = Form;
+        IsSaving = true;
+        try
+        {
+            var authorized = await HasPermissionAsync(PermissionCatalog.MedicalDevicesInspect);
+            var canView = await HasPermissionAsync(PermissionCatalog.MedicalDevicesView);
+            if (version != _loadVersion || id != Id || !ReferenceEquals(Form, form)) return;
+            if (!authorized || (Device is not null && !canView))
+            {
+                Device = null;
+                Form = null;
+                Feedback = "Sie sind nicht berechtigt, diese Prüfung zu speichern.";
+                return;
+            }
+            if (!form.InspectionDate.HasValue)
+            {
+                Feedback = "Bitte geben Sie das Prüfdatum an.";
+                return;
+            }
+            if (!form.Outcome.HasValue)
+            {
+                Feedback = "Bitte wählen Sie ein Prüfergebnis aus.";
+                return;
+            }
+
+            var command = new RecordDeviceInspectionCommand(id, DateOnly.FromDateTime(form.InspectionDate.Value),
+                form.InspectorOrOrganization, form.Outcome.Value, form.InspectionTypeAndNotes);
+            var validation = new RecordDeviceInspectionCommandValidator().Validate(command);
+            if (!validation.IsValid)
+            {
+                Feedback = "Bitte prüfen Sie die Eingaben: " + string.Join(", ", validation.Errors.Select(error => error.PropertyName switch
+                {
+                    "MedicalDeviceId" => "Gerät", "InspectorOrOrganization" => "Prüfer oder Organisation",
+                    "Outcome" => "Prüfergebnis", "InspectionTypeAndNotes" => "Prüfungsart und Bemerkungen",
+                    _ => "Prüfungsangaben"
+                }).Distinct()) + ".";
+                return;
+            }
+
+            var result = await Mediator.SendAsync(command);
+            if (version != _loadVersion || id != Id || !ReferenceEquals(Form, form)) return;
+            if (!result.IsSuccess)
+            {
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                if (string.IsNullOrWhiteSpace(Feedback)) Feedback = "Die Prüfung konnte nicht gespeichert werden.";
+                return;
+            }
+            (Services.GetService(typeof(MedicalDeviceChangeNotifier)) as MedicalDeviceChangeNotifier)?.NotifyChanged();
+            if (canView)
+            {
+                Navigation.NavigateTo($"/medical-devices/{id}");
+            }
+            else
+            {
+                Form = null;
+                Saved = true;
+                Feedback = "Die Prüfung wurde gespeichert.";
+            }
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    public sealed class InspectionFormModel
+    {
+        public Guid DeviceId { get; set; }
+        public DateTime? InspectionDate { get; set; }
+        public string InspectorOrOrganization { get; set; } = string.Empty;
+        public InspectionOutcome? Outcome { get; set; }
+        public string InspectionTypeAndNotes { get; set; } = string.Empty;
+    }
+}

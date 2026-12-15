@@ -15,6 +15,7 @@ using SanApp.Web.Components;
 using SanApp.Web.Configuration;
 using SanApp.Web.State;
 using SanApp.Web.Validation;
+using SanApp.Web.Services;
 
 var germanCulture = CultureInfo.GetCultureInfo("de-DE");
 CultureInfo.DefaultThreadCurrentCulture = germanCulture;
@@ -58,6 +59,8 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
 });
 builder.Services.AddMudServices();
+builder.Services.AddScoped<MedicalDeviceChangeNotifier>();
+builder.Services.AddHostedService<MedicalDeviceNotificationBackgroundService>();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 

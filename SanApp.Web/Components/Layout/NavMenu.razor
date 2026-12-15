@@ -14,21 +14,54 @@
         <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">
             Übersicht
         </MudNavLink>
-        <AuthorizeView Policy="@PermissionCatalog.UsersView">
+        <AuthorizeView>
             <Authorized>
-                <MudNavLink Href="users" Icon="@Icons.Material.Filled.People">Benutzer</MudNavLink>
+                <MudNavLink Href="/settings" Icon="@Icons.Material.Filled.Settings">Einstellungen</MudNavLink>
             </Authorized>
         </AuthorizeView>
-        <AuthorizeView Policy="@PermissionCatalog.RolesView">
-            <Authorized>
-                <MudNavLink Href="roles" Icon="@Icons.Material.Filled.Badge">Rollen</MudNavLink>
-            </Authorized>
-        </AuthorizeView>
-        <AuthorizeView Policy="@PermissionCatalog.PermissionsView">
-            <Authorized>
-                <MudNavLink Href="permissions" Icon="@Icons.Material.Filled.Security">Berechtigungen</MudNavLink>
-            </Authorized>
-        </AuthorizeView>
+        <details class="navigation-group">
+            <summary class="navigation-group-header">
+                <MudIcon Icon="@Icons.Material.Filled.MedicalServices" />
+                <span>Geräteverwaltung</span>
+                <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="navigation-group-chevron" />
+            </summary>
+            <div class="navigation-group-links">
+                <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesView">
+                    <Authorized>
+                        <MudNavLink Href="medical-devices" Icon="@Icons.Material.Filled.MonitorHeart">Medizinische Geräte</MudNavLink>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesNotifications">
+                    <Authorized>
+                        <MudNavLink Href="medical-devices/due" Icon="@Icons.Material.Filled.NotificationsActive">Gerätefälligkeiten</MudNavLink>
+                    </Authorized>
+                </AuthorizeView>
+            </div>
+        </details>
+        <details class="navigation-group">
+            <summary class="navigation-group-header">
+                <MudIcon Icon="@Icons.Material.Filled.People" />
+                <span>Benutzerverwaltung</span>
+                <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="navigation-group-chevron" />
+            </summary>
+            <div class="navigation-group-links">
+                <AuthorizeView Policy="@PermissionCatalog.UsersView">
+                    <Authorized>
+                        <MudNavLink Href="users" Icon="@Icons.Material.Filled.People">Benutzer</MudNavLink>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermissionCatalog.RolesView">
+                    <Authorized>
+                        <MudNavLink Href="roles" Icon="@Icons.Material.Filled.Badge">Rollen</MudNavLink>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermissionCatalog.PermissionsView">
+                    <Authorized>
+                        <MudNavLink Href="permissions" Icon="@Icons.Material.Filled.Security">Berechtigungen</MudNavLink>
+                    </Authorized>
+                </AuthorizeView>
+            </div>
+        </details>
     </div>
 </MudNavMenu>
 
