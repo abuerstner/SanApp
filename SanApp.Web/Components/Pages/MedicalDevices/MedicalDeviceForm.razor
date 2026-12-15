@@ -1,0 +1,308 @@
+﻿@page "/medical-devices/create"
+@page "/medical-devices/{Id:guid}/edit"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesManage)]
+@using SanApp.Application.MedicalDevices
+@using SanApp.Domain.MedicalDevices
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+@inject IAuthorizationService AuthorizationService
+@inject IServiceProvider Services
+
+<PageTitle>@(Id.HasValue ? "Gerät bearbeiten" : "Gerät erfassen")</PageTitle>
+
+<MudPopoverProvider />
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">@(Id.HasValue ? "Gerät bearbeiten" : "Gerät erfassen")</MudText>
+    @if (Feedback is not null)
+    {
+        <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (IsReady && Form is not null && !Saved)
+    {
+        <MudPaper Class="form-card pa-4">
+            <EditForm Model="Form" OnSubmit="SaveAsync" FormName="medical-device-form">
+                <MudStack Spacing="2">
+                    <MudTextField T="string" Label="Inventarnummer" Value="@InventoryNumberDisplay" ReadOnly="true"
+                                  HelperText="@(Id.HasValue ? null : "Wird beim Speichern automatisch im Format MED-000001 vergeben.")" />
+                    <MudTextField T="string" Label="Seriennummer" @bind-Value="Form.SerialNumber" Required="true" />
+                    <MudTextField T="string" Label="Hersteller" @bind-Value="Form.Manufacturer" Required="true" />
+                    <MudTextField T="string" Label="Modell" @bind-Value="Form.Model" Required="true" />
+                    <MudSelect T="Guid?" Label="Kategorie" @bind-Value="Form.CategoryId" Required="true">
+                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">Kategorie auswählen</MudSelectItem>
+                        @foreach (var category in Categories)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(category.Name + (category.IsActive ? string.Empty : " (inaktiv, bestehend)"))</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <MudDatePicker Label="Anschaffungs- oder Inbetriebnahmedatum" @bind-Date="Form.AcquisitionOrCommissioningDate" Culture="@GermanCulture" Required="true" />
+                    <MudTextField T="string" Label="Standort oder Zuordnung" @bind-Value="Form.LocationLabel" Required="true" />
+                    <MudTextField T="string" Label="Referenz zum Standort oder zur Zuordnung" @bind-Value="Form.LocationReference" />
+                    <MudNumericField T="int" Label="Prüfintervall in Monaten" @bind-Value="Form.InspectionIntervalMonths" Required="true" />
+                    <MudDatePicker Label="Nächste Prüfung fällig am" @bind-Date="Form.NextInspectionDueDate" Culture="@GermanCulture" Required="true" />
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsSaving">Speichern</MudButton>
+                        <MudButton Href="/" Variant="Variant.Text">Abbrechen</MudButton>
+                    </MudStack>
+                </MudStack>
+            </EditForm>
+        </MudPaper>
+    }
+    else if (Saved)
+    {
+        <MudButton Href="/" Variant="Variant.Text">Zur Übersicht</MudButton>
+    }
+</MudStack>
+
+@code {
+    private static readonly CultureInfo GermanCulture = CultureInfo.GetCultureInfo("de-DE");
+    private int _loadVersion;
+    private Guid? _loadedId;
+    private bool _hasLoaded;
+    private IReadOnlyList<MedicalDeviceCategoryResult> Categories { get; set; } = [];
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    [PersistentState]
+    public MedicalDeviceFormModel? Form { get; set; }
+
+    private bool IsLoading { get; set; }
+    private bool IsReady { get; set; }
+    private bool IsSaving { get; set; }
+    private bool Saved { get; set; }
+    private string? Feedback { get; set; }
+    private string InventoryNumberDisplay => Id.HasValue ? Form?.InventoryNumber ?? string.Empty : "Wird automatisch vergeben";
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var version = ++_loadVersion;
+        var id = Id;
+        IsLoading = true;
+        IsReady = false;
+        Feedback = null;
+        FeedbackSeverity = Severity.Error;
+
+        if (!await HasPermissionAsync(PermissionCatalog.MedicalDevicesManage))
+        {
+            if (version != _loadVersion) return;
+            Form = null;
+            _hasLoaded = false;
+            IsLoading = false;
+            Feedback = "Sie sind nicht berechtigt, dieses Formular zu öffnen.";
+            return;
+        }
+
+        if (version != _loadVersion) return;
+        if (_hasLoaded && _loadedId == id)
+        {
+            IsLoading = false;
+            IsReady = true;
+            return;
+        }
+
+        Saved = false;
+        if (id is Guid deviceId)
+        {
+            var result = await Mediator.QueryAsync(new GetMedicalDeviceForManagementQuery(deviceId));
+            if (version != _loadVersion) return;
+            if (!result.IsSuccess || result.Value is null)
+            {
+                Form = null;
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Das Gerät konnte nicht geladen werden.";
+            }
+            else
+            {
+                if (Form is null || !Form.Initialized || Form.DeviceId != id)
+                {
+                    var device = result.Value;
+                    Form = new MedicalDeviceFormModel
+                    {
+                        Initialized = true, DeviceId = id,
+                        InventoryNumber = device.InventoryNumber, SerialNumber = device.SerialNumber,
+                        Manufacturer = device.Manufacturer, Model = device.Model, CategoryId = device.CategoryId,
+                        AcquisitionOrCommissioningDate = device.AcquisitionOrCommissioningDate.ToDateTime(TimeOnly.MinValue),
+                        AssignmentType = device.AssignmentType, LocationLabel = device.LocationLabel,
+                        LocationReference = device.LocationReference, InspectionIntervalMonths = device.InspectionIntervalMonths,
+                        NextInspectionDueDate = device.NextInspectionDueDate.ToDateTime(TimeOnly.MinValue)
+                    };
+                }
+                IsReady = true;
+            }
+        }
+        else if (Form is { Initialized: true, DeviceId: null })
+        {
+            IsReady = true;
+        }
+        else
+        {
+            Form = null;
+            var defaults = await Mediator.QueryAsync(new GetMedicalDeviceCreationDefaultsQuery());
+            if (version != _loadVersion) return;
+            if (!defaults.IsSuccess || defaults.Value is null)
+            {
+                Feedback = defaults.Errors.FirstOrDefault()?.Message ?? "Das Standardprüfintervall konnte nicht geladen werden.";
+            }
+            else
+            {
+                Form = new MedicalDeviceFormModel { Initialized = true, InspectionIntervalMonths = defaults.Value.InspectionIntervalMonths };
+                IsReady = true;
+            }
+        }
+
+        if (IsReady && Form is not null)
+        {
+            var categories = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(
+                SelectedCategoryId: Form.CategoryId));
+            if (version != _loadVersion) return;
+            if (!categories.IsSuccess || categories.Value is null)
+            {
+                IsReady = false;
+                Feedback = categories.Errors.FirstOrDefault()?.Message ?? "Die Gerätekategorien konnten nicht geladen werden.";
+            }
+            else
+            {
+                Categories = categories.Value.Categories;
+            }
+        }
+
+        _hasLoaded = IsReady;
+        _loadedId = id;
+        IsLoading = false;
+    }
+
+    private async Task<bool> HasPermissionAsync(string policy)
+    {
+        var state = await AuthenticationStateTask;
+        return (await AuthorizationService.AuthorizeAsync(state.User, policy)).Succeeded;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsReady || IsSaving || Form is null || Form.DeviceId != Id) return;
+        var version = _loadVersion;
+        var id = Id;
+        var form = Form;
+        IsSaving = true;
+        try
+        {
+            var authorized = await HasPermissionAsync(PermissionCatalog.MedicalDevicesManage);
+            if (version != _loadVersion || id != Id || !ReferenceEquals(Form, form)) return;
+            if (!authorized)
+            {
+                Form = null;
+                IsReady = false;
+                _hasLoaded = false;
+                Feedback = "Sie sind nicht berechtigt, dieses Gerät zu speichern.";
+                return;
+            }
+
+            FeedbackSeverity = Severity.Error;
+            if (!form.AcquisitionOrCommissioningDate.HasValue || !form.NextInspectionDueDate.HasValue)
+            {
+                Feedback = "Bitte geben Sie das Anschaffungs- oder Inbetriebnahmedatum und das nächste Prüfdatum an.";
+                return;
+            }
+
+            if (form.CategoryId is not Guid categoryId || categoryId == Guid.Empty)
+            {
+                Feedback = "Bitte wählen Sie eine Gerätekategorie aus.";
+                return;
+            }
+
+            var acquisition = DateOnly.FromDateTime(form.AcquisitionOrCommissioningDate.Value);
+            var due = DateOnly.FromDateTime(form.NextInspectionDueDate.Value);
+            OperationResult<MedicalDeviceResult> result;
+            if (id is Guid deviceId)
+            {
+                var command = new UpdateMedicalDeviceCommand(deviceId, form.SerialNumber, form.Manufacturer,
+                    form.Model, categoryId, acquisition, form.AssignmentType, form.LocationLabel, form.LocationReference,
+                    form.InspectionIntervalMonths, due);
+                var validation = new UpdateMedicalDeviceCommandValidator().Validate(command);
+                if (!validation.IsValid)
+                {
+                    Feedback = "Bitte prüfen Sie die Eingaben: " + string.Join(", ", validation.Errors.Select(error => FieldName(error.PropertyName)).Distinct()) + ".";
+                    return;
+                }
+                result = await Mediator.SendAsync(command);
+            }
+            else
+            {
+                var command = new CreateMedicalDeviceCommand(form.SerialNumber, form.Manufacturer,
+                    form.Model, categoryId, acquisition, form.AssignmentType, form.LocationLabel, form.LocationReference,
+                    form.InspectionIntervalMonths, due);
+                var validation = new CreateMedicalDeviceCommandValidator().Validate(command);
+                if (!validation.IsValid)
+                {
+                    Feedback = "Bitte prüfen Sie die Eingaben: " + string.Join(", ", validation.Errors.Select(error => FieldName(error.PropertyName)).Distinct()) + ".";
+                    return;
+                }
+                result = await Mediator.SendAsync(command);
+            }
+
+            if (version != _loadVersion || id != Id || !ReferenceEquals(Form, form)) return;
+            if (!result.IsSuccess)
+            {
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                if (string.IsNullOrWhiteSpace(Feedback)) Feedback = "Das Gerät konnte nicht gespeichert werden.";
+                return;
+            }
+
+            (Services.GetService(typeof(MedicalDeviceChangeNotifier)) as MedicalDeviceChangeNotifier)?.NotifyChanged();
+            var canView = await HasPermissionAsync(PermissionCatalog.MedicalDevicesView);
+            if (version != _loadVersion || id != Id || !ReferenceEquals(Form, form)) return;
+            if (canView)
+            {
+                Navigation.NavigateTo("/medical-devices");
+            }
+            else
+            {
+                Saved = true;
+                Form = null;
+                FeedbackSeverity = Severity.Success;
+                Feedback = id.HasValue
+                    ? $"Das Gerät {result.Value!.InventoryNumber} wurde erfolgreich gespeichert."
+                    : $"Das Gerät wurde erfolgreich mit der Inventarnummer {result.Value!.InventoryNumber} erfasst.";
+            }
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private static string FieldName(string property) => property switch
+    {
+        "Id" => "Gerät", "InventoryNumber" => "Inventarnummer", "SerialNumber" => "Seriennummer",
+        "Manufacturer" => "Hersteller", "Model" => "Modell", "CategoryId" => "Kategorie",
+        "AssignmentType" => "Zuordnungsart", "LocationLabel" => "Standort oder Zuordnung",
+        "LocationReference" => "Referenz", "InspectionIntervalMonths" => "Prüfintervall in Monaten",
+        _ => "Gerätedaten"
+    };
+
+    public sealed class MedicalDeviceFormModel
+    {
+        public bool Initialized { get; set; }
+        public Guid? DeviceId { get; set; }
+        public string InventoryNumber { get; set; } = string.Empty;
+        public string SerialNumber { get; set; } = string.Empty;
+        public string Manufacturer { get; set; } = string.Empty;
+        public string Model { get; set; } = string.Empty;
+        public Guid? CategoryId { get; set; }
+        public DateTime? AcquisitionOrCommissioningDate { get; set; }
+        public DeviceAssignmentType AssignmentType { get; set; }
+        public string LocationLabel { get; set; } = string.Empty;
+        public string? LocationReference { get; set; }
+        public int InspectionIntervalMonths { get; set; }
+        public DateTime? NextInspectionDueDate { get; set; }
+    }
+}

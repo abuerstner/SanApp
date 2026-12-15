@@ -8,10 +8,9 @@
 <PageTitle>Rollenverwaltung</PageTitle>
 
 <MudPopoverProvider />
-<MudDialogProvider />
 
 <MudStack Spacing="3">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="page-title-row">
         <MudText Typo="Typo.h4">Rollen</MudText>
         <AuthorizeView Policy="@PermissionCatalog.RolesManage">
             <Authorized>
@@ -71,9 +70,9 @@
     }
     @if (CanManageRoles && ManagementOptions is not null)
     {
-        <MudPaper Class="pa-4">
+        <MudPaper Class="management-panel pa-4">
             <MudText Typo="Typo.h5" GutterBottom="true">Benutzerrollen zuweisen</MudText>
-            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.End">
+            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.End" Class="role-assignment-form">
                 <MudSelect T="Guid" Label="Benutzer" @bind-Value="SelectedUserId">
                     @foreach (var user in ManagementOptions.Users)
                     {

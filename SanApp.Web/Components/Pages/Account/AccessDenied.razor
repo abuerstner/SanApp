@@ -3,10 +3,11 @@
 
 <PageTitle>Zugriff verweigert</PageTitle>
 
-<MudAlert Severity="Severity.Error" Variant="Variant.Outlined">
-    <MudText Typo="Typo.h5">Zugriff verweigert</MudText>
+<MudPaper Class="status-page error-page pa-6" Elevation="0">
+    <MudIcon Icon="@Icons.Material.Filled.Security" Size="Size.Large" Class="status-page-icon" />
+    <MudText Typo="Typo.h4">Zugriff verweigert</MudText>
     <MudText>Sie sind nicht berechtigt, diese Seite aufzurufen.</MudText>
-</MudAlert>
-<MudButton Href="/" Variant="Variant.Text" Color="Color.Primary" Class="mt-4">
-    Zur Übersicht
-</MudButton>
+    <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Dashboard">
+        Zur Übersicht
+    </MudButton>
+</MudPaper>

@@ -1,0 +1,93 @@
+@page "/medical-devices/due"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesNotifications)]
+@using SanApp.Application.MedicalDevices
+@using SanApp.Domain.MedicalDevices
+@implements IAsyncDisposable
+@inject IMediator Mediator
+
+<PageTitle>Gerätefälligkeiten</PageTitle>
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">Gerätefälligkeiten</MudText>
+    @if (Error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@Error</MudAlert>
+    }
+    else if (Notice is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudText>@Notice.DueSoonCount bald fällig, @Notice.OverdueCount überfällig.</MudText>
+        <MudTable T="DueMedicalDeviceNotificationResult" Items="Notice.Devices" Hover="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Status</MudTh>
+                <MudTh>Prüfung fällig am</MudTh>
+                <MudTh></MudTh>
+            </HeaderContent>
+            <RowTemplate Context="device">
+                <MudTd DataLabel="Status">@(device.Status == DeviceStatus.DueSoon ? "Bald fällig" : "Überfällig / Gesperrt")</MudTd>
+                <MudTd DataLabel="Prüfung fällig am">@device.NextInspectionDueDate.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"))</MudTd>
+                <MudTd>
+                    <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesView">
+                        <Authorized>
+                            <MudButton Href="@($"/medical-devices/{device.Id}")" Size="Size.Small">Gerät ansehen</MudButton>
+                        </Authorized>
+                    </AuthorizeView>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Class="pa-4">Keine Geräte sind bald fällig oder überfällig.</MudText></NoRecordsContent>
+        </MudTable>
+    }
+</MudStack>
+
+@code {
+    private readonly CancellationTokenSource _cancellation = new();
+    private Task? _polling;
+    private DueDevicesNotificationResult? Notice { get; set; }
+    private string? Error { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        _polling = PollAsync(_cancellation.Token);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetDueAndOverdueMedicalDevicesQuery());
+        Notice = result.IsSuccess ? result.Value : null;
+        Error = result.IsSuccess ? null : result.Errors.FirstOrDefault()?.Message ?? "Die Fälligkeiten konnten nicht geladen werden.";
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cancellation.CancelAsync();
+        if (_polling is not null)
+        {
+            await _polling;
+        }
+        _cancellation.Dispose();
+    }
+}

@@ -19,7 +19,7 @@
     }
     else if (!IsSystemProtected)
     {
-        <MudPaper Class="pa-4">
+        <MudPaper Class="form-card pa-4">
             <EditForm Model="Form" OnValidSubmit="SaveAsync" FormName="role-form">
                 <FluentValidationValidator TModel="RoleFormModel" />
                 <ValidationSummary />

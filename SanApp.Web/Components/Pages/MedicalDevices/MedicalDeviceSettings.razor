@@ -1,0 +1,141 @@
+@page "/settings/medical-devices"
+@page "/medical-devices/settings"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesConfigure)]
+@using SanApp.Application.MedicalDevices
+@inject IMediator Mediator
+@inject IServiceProvider Services
+
+<PageTitle>Optionen - Medizinische Geräte</PageTitle>
+
+<SettingsOptionsLayout>
+    <MudStack Spacing="3">
+        <MudText Typo="Typo.h5">Geräteeinstellungen</MudText>
+        @if (!string.IsNullOrWhiteSpace(Feedback))
+        {
+            <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+        }
+        @if (IsLoading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else if (SettingsLoaded)
+        {
+            <MudPaper Class="form-card pa-4">
+                <form @onsubmit="SaveAsync" @onsubmit:preventDefault novalidate>
+                    <MudStack Spacing="2">
+                        <MudTextField T="string" Label="Vorwarnzeit in Monaten" InputType="InputType.Number" Immediate="true"
+                                      @bind-Value="WarningMonths" Disabled="IsSaving"
+                                      Error="@(WarningError is not null)" ErrorText="@WarningError" />
+                        <MudTextField T="string" Label="Standardprüfintervall in Monaten" InputType="InputType.Number" Immediate="true"
+                                      @bind-Value="DefaultInspectionIntervalMonths" Disabled="IsSaving"
+                                      Error="@(IntervalError is not null)" ErrorText="@IntervalError" />
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="IsSaving">
+                            Speichern
+                        </MudButton>
+                    </MudStack>
+                </form>
+            </MudPaper>
+        }
+    </MudStack>
+</SettingsOptionsLayout>
+
+@code {
+    [PersistentState]
+    public string? WarningMonths { get; set; }
+
+    [PersistentState]
+    public string? DefaultInspectionIntervalMonths { get; set; }
+
+    [PersistentState]
+    public bool SettingsLoaded { get; set; }
+
+    private bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+    private string? WarningError { get; set; }
+    private string? IntervalError { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (SettingsLoaded)
+        {
+            return;
+        }
+
+        IsLoading = true;
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetMedicalDeviceWarningSettingsQuery());
+            if (result.IsSuccess && result.Value is not null)
+            {
+                ApplySettings(result.Value);
+                SettingsLoaded = true;
+            }
+            else
+            {
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Geräteeinstellungen konnten nicht geladen werden.";
+            }
+        }
+        catch (Exception)
+        {
+            Feedback = "Die Geräteeinstellungen konnten nicht geladen werden.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsSaving || !SettingsLoaded)
+        {
+            return;
+        }
+
+        Feedback = null;
+        var warningValid = int.TryParse(WarningMonths, NumberStyles.Integer, CultureInfo.InvariantCulture, out var warning) && warning >= 0;
+        var intervalValid = int.TryParse(DefaultInspectionIntervalMonths, NumberStyles.Integer, CultureInfo.InvariantCulture, out var interval) && interval > 0;
+        WarningError = warningValid ? null : "Die Vorwarnzeit muss eine ganze Zahl ab null sein.";
+        IntervalError = intervalValid ? null : "Das Standardprüfintervall muss mindestens einen Monat betragen.";
+        if (!warningValid || !intervalValid)
+        {
+            return;
+        }
+
+        IsSaving = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new UpdateMedicalDeviceWarningSettingsCommand(warning, interval));
+            if (result.IsSuccess && result.Value is not null)
+            {
+                ApplySettings(result.Value);
+                (Services.GetService(typeof(MedicalDeviceChangeNotifier)) as MedicalDeviceChangeNotifier)?.NotifyChanged();
+                FeedbackSeverity = Severity.Success;
+                Feedback = "Die Geräteeinstellungen wurden gespeichert.";
+            }
+            else
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Geräteeinstellungen konnten nicht gespeichert werden.";
+            }
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Die Geräteeinstellungen konnten nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private void ApplySettings(MedicalDeviceWarningSettingsResult settings)
+    {
+        WarningMonths = settings.WarningMonths.ToString(CultureInfo.InvariantCulture);
+        DefaultInspectionIntervalMonths = settings.DefaultInspectionIntervalMonths.ToString(CultureInfo.InvariantCulture);
+    }
+}

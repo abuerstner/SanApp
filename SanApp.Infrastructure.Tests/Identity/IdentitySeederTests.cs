@@ -79,6 +79,16 @@ public sealed class IdentitySeederTests
         Assert.Equal(PermissionCatalog.All.Count, await dbContext.RolePermissionGrants
             .CountAsync(grant => grant.RoleId == administratorRole.Id, cancellationToken)
             .ConfigureAwait(true));
+        var administratorPermissions = await dbContext.RolePermissionGrants
+            .Where(grant => grant.RoleId == administratorRole.Id)
+            .Select(grant => grant.PermissionKey.Value)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(true);
+        Assert.Contains(PermissionCatalog.MedicalDevicesView, administratorPermissions);
+        Assert.Contains(PermissionCatalog.MedicalDevicesManage, administratorPermissions);
+        Assert.Contains(PermissionCatalog.MedicalDevicesInspect, administratorPermissions);
+        Assert.Contains(PermissionCatalog.MedicalDevicesConfigure, administratorPermissions);
+        Assert.Contains(PermissionCatalog.MedicalDevicesNotifications, administratorPermissions);
 
         bootstrapUser.MustChangeBootstrapPassword = false;
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(true);

@@ -1,0 +1,143 @@
+@using Microsoft.AspNetCore.Components.Routing
+@using SanApp.Application.MedicalDevices
+@implements IAsyncDisposable
+@inject IMediator Mediator
+@inject IAuthorizationService AuthorizationService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+@inject IServiceProvider Services
+@inject ILogger<MedicalDeviceNotificationBanner> Logger
+
+@if (Notice is not null && Notice.Devices.Count > 0)
+{
+    <MudAlert Severity="@(Notice.OverdueCount > 0 ? Severity.Error : Severity.Warning)" Class="mb-4">
+        Geräteprüfungen: @Notice.DueSoonCount bald fällig, @Notice.OverdueCount überfällig.
+        <MudButton Href="/medical-devices/due" Size="Size.Small" Variant="Variant.Text">Fälligkeiten ansehen</MudButton>
+    </MudAlert>
+}
+
+@code {
+    private readonly CancellationTokenSource _cancellation = new();
+    private Task? _polling;
+    private bool _refreshing;
+    private bool _refreshAgain;
+    private SanApp.Web.State.MedicalDeviceChangeNotifier? _notifier;
+    private DueDevicesNotificationResult? Notice { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _cancellation.IsCancellationRequested)
+        {
+            return;
+        }
+
+        Navigation.LocationChanged += OnLocationChanged;
+        AuthenticationStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
+        _notifier = Services.GetService(typeof(SanApp.Web.State.MedicalDeviceChangeNotifier)) as SanApp.Web.State.MedicalDeviceChangeNotifier;
+        if (_notifier is not null)
+        {
+            _notifier.Changed += OnDevicesChanged;
+        }
+        _polling = PollAsync(_cancellation.Token);
+        await RefreshAsync();
+        if (!_cancellation.IsCancellationRequested)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_cancellation.IsCancellationRequested)
+        {
+            return;
+        }
+        if (_refreshing)
+        {
+            _refreshAgain = true;
+            return;
+        }
+
+        var cancellationToken = _cancellation.Token;
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _refreshAgain = false;
+                var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+                if (!(await AuthorizationService.AuthorizeAsync(user, PermissionCatalog.MedicalDevicesNotifications)).Succeeded)
+                {
+                    Notice = null;
+                    continue;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = await Mediator.QueryAsync(new GetDueAndOverdueMedicalDevicesQuery(), cancellationToken);
+                Notice = result.IsSuccess ? result.Value : null;
+            }
+            while (_refreshAgain && !_cancellation.IsCancellationRequested);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Notice = null;
+            Logger.LogWarning(exception, "Die Gerätefälligkeitshinweise konnten nicht aktualisiert werden.");
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) =>
+        OnDevicesChanged();
+
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> state) =>
+        OnDevicesChanged();
+
+    private void OnDevicesChanged() =>
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshAsync();
+            StateHasChanged();
+        });
+
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        AuthenticationStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+        if (_notifier is not null)
+        {
+            _notifier.Changed -= OnDevicesChanged;
+        }
+        await _cancellation.CancelAsync();
+        if (_polling is not null)
+        {
+            await _polling;
+        }
+
+        _cancellation.Dispose();
+    }
+}

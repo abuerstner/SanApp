@@ -16,13 +16,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207072851_AddPasswordResetRateLimitHits";
+    public override string LastMigrationId => "20261215113500_AddMedicalDeviceInventoryNumberSequence";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -155,6 +155,193 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "LoginProvider", "Name");
 
                 b.ToTable("AspNetUserTokens");
+            });
+
+        modelBuilder.Entity("SanApp.Domain.MedicalDevices.DeviceInspection", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateOnly>("InspectionDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("InspectionTypeAndNotes")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)");
+
+                b.Property<string>("InspectorOrOrganization")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<Guid>("MedicalDeviceId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateOnly>("NextInspectionDueDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("Outcome")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("Sequence")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MedicalDeviceId", "InspectionDate");
+
+                b.HasIndex("MedicalDeviceId", "Sequence")
+                    .IsUnique();
+
+                b.ToTable("DeviceInspections");
+            });
+
+        modelBuilder.Entity("SanApp.Domain.MedicalDevices.MedicalDevice", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateOnly>("AcquisitionOrCommissioningDate")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("CategoryId");
+
+                b.Property<int>("InspectionInterval")
+                    .HasColumnType("integer")
+                    .HasColumnName("InspectionIntervalMonths");
+
+                b.Property<string>("InventoryNumber")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("InventoryNumber");
+
+                b.Property<bool>("IsDecommissioned")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsInspectionLocked")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsManuallyLocked")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Manufacturer")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<string>("Model")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<DateOnly>("NextInspectionDueDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("NormalizedInventoryNumber")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("NormalizedLocationLabel")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedManufacturer")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedModel")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("NormalizedSerialNumber")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("SerialNumber")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CategoryId");
+
+                b.HasIndex("NormalizedInventoryNumber")
+                    .IsUnique()
+                    .HasDatabaseName("IX_MedicalDevices_NormalizedInventoryNumber");
+
+                b.ToTable("MedicalDevices", t =>
+                    {
+                        t.HasCheckConstraint("CK_MedicalDevices_InspectionIntervalMonths_Positive", "\"InspectionIntervalMonths\" > 0");
+                    });
+            });
+
+        modelBuilder.Entity("SanApp.Domain.MedicalDevices.MedicalDeviceCategory", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("NormalizedName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NormalizedName")
+                    .IsUnique()
+                    .HasDatabaseName("IX_MedicalDeviceCategories_NormalizedName");
+
+                b.ToTable("MedicalDeviceCategories");
+            });
+
+        modelBuilder.Entity("SanApp.Domain.MedicalDevices.MedicalDeviceSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer");
+
+                b.Property<int>("DefaultInspectionIntervalMonths")
+                    .HasColumnType("integer");
+
+                b.Property<int>("WarningMonths")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.ToTable("MedicalDeviceSettings", t =>
+                    {
+                        t.HasCheckConstraint("CK_MedicalDeviceSettings_DefaultInspectionIntervalMonths_Positive", "\"DefaultInspectionIntervalMonths\" > 0");
+
+                        t.HasCheckConstraint("CK_MedicalDeviceSettings_Singleton", "\"Id\" = 1");
+
+                        t.HasCheckConstraint("CK_MedicalDeviceSettings_WarningMonths_NonNegative", "\"WarningMonths\" >= 0");
+                    });
+
+                b.HasData(
+                    new
+                    {
+                        Id = 1,
+                        DefaultInspectionIntervalMonths = 12,
+                        WarningMonths = 2
+                    });
             });
 
         modelBuilder.Entity("SanApp.Domain.Permissions.Permission", b =>
@@ -431,6 +618,109 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("AspNetUsers");
             });
 
+        modelBuilder.Entity("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationDelivery", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("AttemptCount")
+                    .HasColumnType("integer");
+
+                b.Property<Guid?>("ClaimId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("DiscardedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)");
+
+                b.Property<DateTimeOffset?>("LeaseExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("NextAttemptAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("ProgramUserId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("SentAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("TransitionId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TransitionId", "ProgramUserId")
+                    .IsUnique()
+                    .HasDatabaseName("IX_MedicalDeviceNotificationDeliveries_Transition_ProgramUser");
+
+                b.HasIndex("NextAttemptAtUtc", "LeaseExpiresAtUtc", "SentAtUtc", "DiscardedAtUtc");
+
+                b.ToTable("MedicalDeviceNotificationDeliveries");
+            });
+
+        modelBuilder.Entity("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationTransition", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("DeviceId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("InventoryNumber")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<bool>("IsCurrent")
+                    .HasColumnType("boolean");
+
+                b.Property<DateOnly>("NextInspectionDueDate")
+                    .HasColumnType("date");
+
+                b.Property<DateTimeOffset>("OccurredAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("DeviceId")
+                    .HasFilter("\"IsCurrent\" = TRUE");
+
+                b.ToTable("MedicalDeviceNotificationTransitions");
+            });
+
+        modelBuilder.Entity("SanApp.Infrastructure.Persistence.MedicalDeviceStatusSyncState", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer");
+
+                b.Property<DateOnly?>("LastSynchronizedDate")
+                    .HasColumnType("date");
+
+                b.Property<int?>("WarningMonths")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.ToTable("MedicalDeviceStatusSyncStates", t =>
+                    {
+                        t.HasCheckConstraint("CK_MedicalDeviceStatusSyncStates_Singleton", "\"Id\" = 1");
+                    });
+
+                b.HasData(
+                    new
+                    {
+                        Id = 1
+                    });
+            });
+
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
             {
                 b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
@@ -482,6 +772,58 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("SanApp.Domain.MedicalDevices.DeviceInspection", b =>
+            {
+                b.HasOne("SanApp.Domain.MedicalDevices.MedicalDevice", null)
+                    .WithMany("Inspections")
+                    .HasForeignKey("MedicalDeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("SanApp.Domain.MedicalDevices.MedicalDevice", b =>
+            {
+                b.HasOne("SanApp.Domain.MedicalDevices.MedicalDeviceCategory", "Category")
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.OwnsOne("SanApp.Domain.MedicalDevices.DeviceLocationAssignment", "LocationOrAssignment", b1 =>
+                    {
+                        b1.Property<Guid>("MedicalDeviceId")
+                            .HasColumnType("uuid");
+
+                        b1.Property<string>("Label")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("character varying(200)")
+                            .HasColumnName("LocationLabel");
+
+                        b1.Property<string>("Reference")
+                            .HasMaxLength(100)
+                            .HasColumnType("character varying(100)")
+                            .HasColumnName("LocationReference");
+
+                        b1.Property<string>("Type")
+                            .IsRequired()
+                            .HasColumnType("text")
+                            .HasColumnName("LocationAssignmentType");
+
+                        b1.HasKey("MedicalDeviceId");
+
+                        b1.ToTable("MedicalDevices");
+
+                        b1.WithOwner()
+                            .HasForeignKey("MedicalDeviceId");
+                    });
+
+                b.Navigation("Category");
+
+                b.Navigation("LocationOrAssignment")
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("SanApp.Domain.Roles.RolePermissionGrant", b =>
             {
                 b.HasOne("SanApp.Domain.Roles.Role", null)
@@ -527,6 +869,29 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ProgramUserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationDelivery", b =>
+            {
+                b.HasOne("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationTransition", null)
+                    .WithMany()
+                    .HasForeignKey("TransitionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationTransition", b =>
+            {
+                b.HasOne("SanApp.Domain.MedicalDevices.MedicalDevice", null)
+                    .WithMany()
+                    .HasForeignKey("DeviceId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("SanApp.Domain.MedicalDevices.MedicalDevice", b =>
+            {
+                b.Navigation("Inspections");
             });
 
         modelBuilder.Entity("SanApp.Domain.Roles.Role", b =>

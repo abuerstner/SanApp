@@ -1,0 +1,36 @@
+<div class="settings-options-page">
+    <MudText Typo="Typo.h4" Class="settings-options-title">Optionen</MudText>
+    <MudPaper Class="settings-options-surface" Outlined="true">
+        <nav class="settings-options-navigation" aria-label="Einstellungsbereiche">
+            <MudText Typo="Typo.overline" Class="settings-options-caption">Einstellungen</MudText>
+            <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesConfigure">
+                <Authorized>
+                    <details class="settings-options-group" open>
+                        <summary class="settings-options-group-header">
+                            <MudIcon Icon="@Icons.Material.Filled.MedicalServices" />
+                            <span>Medizinische Geräte</span>
+                            <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="settings-options-chevron" />
+                        </summary>
+                        <div class="settings-options-links">
+                            <MudNavLink Href="/settings/medical-devices" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Settings">
+                                Prüfintervalle
+                            </MudNavLink>
+                            <MudNavLink Href="/settings/medical-devices/categories" Match="NavLinkMatch.Prefix"
+                                        Icon="@Icons.Material.Filled.Category">
+                                Kategorien
+                            </MudNavLink>
+                        </div>
+                    </details>
+                </Authorized>
+            </AuthorizeView>
+        </nav>
+        <section class="settings-options-content">
+            @ChildContent
+        </section>
+    </MudPaper>
+</div>
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

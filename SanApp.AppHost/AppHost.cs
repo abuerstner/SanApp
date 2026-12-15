@@ -1,7 +1,10 @@
+using Aspire.Hosting;
+
 var builder = DistributedApplication.CreateBuilder(args);
 
 var postgres = builder.AddPostgres("postgres")
-    .WithDataVolume();
+    .WithDataVolume()
+    .WithPgAdmin();
 var database = postgres.AddDatabase("sanapp");
 var migrationGate = postgres.AddDatabase("sanapp-migration-gate");
 

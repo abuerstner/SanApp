@@ -4,18 +4,73 @@
 
 <PageTitle>Übersicht</PageTitle>
 
-<MudPopoverProvider />
+<MudStack Spacing="4" Class="home-page">
+    <MudPaper Class="home-hero" Elevation="0">
+        <div class="home-hero-copy">
+            <MudText Typo="Typo.overline" Class="home-eyebrow">WILLKOMMEN</MudText>
+            <MudText Typo="Typo.h4">Sanitätsdienst im Blick</MudText>
+            <MudText>Verwalten Sie Personen, Rollen und Zugriffsrechte an einem zentralen Ort.</MudText>
+        </div>
+        <div class="home-hero-icon" aria-hidden="true">
+            <MudIcon Icon="@Icons.Material.Filled.MedicalServices" Size="Size.Large" />
+        </div>
+    </MudPaper>
 
-<MudText Typo="Typo.h4" GutterBottom="true">Übersicht</MudText>
-<MudText Class="mb-3">Willkommen in der Sanitätsdienstverwaltung.</MudText>
-<MudDatePicker Label="Anzeigedatum" @bind-Date="SelectedDate" />
+    <MudGrid Spacing="3">
+       
+
+        <MudItem xs="12" md="7">
+            <MudPaper Class="home-panel pa-5" Elevation="0">
+                <MudText Typo="Typo.h6" GutterBottom="true">Schnellzugriff</MudText>
+                <MudGrid Spacing="2" Class="quick-link-grid">
+                    <AuthorizeView Policy="@PermissionCatalog.UsersView">
+                        <Authorized>
+                            <MudItem xs="12" sm="6">
+                                <MudButton Href="/users" Variant="Variant.Text" Class="quick-link">
+                                    <span class="quick-link-icon"><MudIcon Icon="@Icons.Material.Filled.People" /></span>
+                                    <span class="quick-link-copy">
+                                        <MudText Typo="Typo.subtitle2">Benutzerverwaltung</MudText>
+                                        <MudText Typo="Typo.body2">Konten ansehen und betreuen</MudText>
+                                    </span>
+                                    <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Class="quick-link-arrow" />
+                                </MudButton>
+                            </MudItem>
+                        </Authorized>
+                    </AuthorizeView>
+                    <AuthorizeView Policy="@PermissionCatalog.RolesView">
+                        <Authorized>
+                            <MudItem xs="12" sm="6">
+                                <MudButton Href="/roles" Variant="Variant.Text" Class="quick-link">
+                                    <span class="quick-link-icon"><MudIcon Icon="@Icons.Material.Filled.Badge" /></span>
+                                    <span class="quick-link-copy">
+                                        <MudText Typo="Typo.subtitle2">Rollenverwaltung</MudText>
+                                        <MudText Typo="Typo.body2">Rollen und Zuweisungen prüfen</MudText>
+                                    </span>
+                                    <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Class="quick-link-arrow" />
+                                </MudButton>
+                            </MudItem>
+                        </Authorized>
+                    </AuthorizeView>
+                    <AuthorizeView Policy="@PermissionCatalog.PermissionsView">
+                        <Authorized>
+                            <MudItem xs="12" sm="6">
+                                <MudButton Href="/permissions" Variant="Variant.Text" Class="quick-link">
+                                    <span class="quick-link-icon"><MudIcon Icon="@Icons.Material.Filled.Security" /></span>
+                                    <span class="quick-link-copy">
+                                        <MudText Typo="Typo.subtitle2">Berechtigungskatalog</MudText>
+                                        <MudText Typo="Typo.body2">Zugriffsrechte nachsehen</MudText>
+                                    </span>
+                                    <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Class="quick-link-arrow" />
+                                </MudButton>
+                            </MudItem>
+                        </Authorized>
+                    </AuthorizeView>
+                </MudGrid>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudStack>
 
 @code {
-    [PersistentState]
-    public DateTime? SelectedDate { get; set; }
-
-    protected override void OnInitialized()
-    {
-        SelectedDate ??= DateTime.Today;
-    }
+   
 }

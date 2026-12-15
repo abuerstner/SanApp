@@ -10,6 +10,11 @@ public static class PermissionCatalog
     public const string RolesManage = "Roles.Manage";
     public const string PermissionsView = "Permissions.View";
     public const string PermissionsManage = "Permissions.Manage";
+    public const string MedicalDevicesView = "MedicalDevices.View";
+    public const string MedicalDevicesManage = "MedicalDevices.Manage";
+    public const string MedicalDevicesInspect = "MedicalDevices.Inspect";
+    public const string MedicalDevicesConfigure = "MedicalDevices.Configure";
+    public const string MedicalDevicesNotifications = "MedicalDevices.Notifications";
 
     private static readonly IReadOnlyList<PermissionDefinition> Definitions = Array.AsReadOnly<PermissionDefinition>(
     [
@@ -18,7 +23,12 @@ public static class PermissionCatalog
         new(RolesView, "Rollen ansehen", "Rollen und ihre Berechtigungen anzeigen."),
         new(RolesManage, "Rollen verwalten", "Rollen anlegen, bearbeiten, löschen und zuweisen."),
         new(PermissionsView, "Rechte ansehen", "Den verfügbaren Rechtekatalog anzeigen."),
-        new(PermissionsManage, "Rechte verwalten", "Berechtigungen zu Rollen hinzufügen oder daraus entfernen.")
+        new(PermissionsManage, "Rechte verwalten", "Berechtigungen zu Rollen hinzufügen oder daraus entfernen."),
+        new(MedicalDevicesView, "Medizinische Geräte ansehen", "Medizinische Geräte und ihre Prüfhistorien anzeigen."),
+        new(MedicalDevicesManage, "Medizinische Geräte verwalten", "Medizinische Geräte anlegen, bearbeiten, sperren und ausmustern."),
+        new(MedicalDevicesInspect, "Medizinische Geräte prüfen", "Prüfungen für medizinische Geräte erfassen."),
+        new(MedicalDevicesConfigure, "Geräteeinstellungen verwalten", "Zentrale Prüf- und Vorwarneinstellungen ändern."),
+        new(MedicalDevicesNotifications, "Gerätehinweise erhalten", "Fälligkeitshinweise für medizinische Geräte anzeigen und empfangen.")
     ]);
 
     public static IReadOnlyList<PermissionDefinition> All => Definitions;

@@ -115,11 +115,10 @@ public sealed class ProgramUserPagesTests
         authorization.SetPolicies(PermissionCatalog.UsersView, PermissionCatalog.UsersManage);
         var mediator = CreateUserListMediator();
         context.Services.AddSingleton(mediator.Object);
-        var dialogProvider = context.Render<MudBlazor.MudDialogProvider>();
         var page = context.Render<ProgramUsers>();
 
         page.FindAll("button").Single(button => button.TextContent.Contains("Löschen", StringComparison.Ordinal)).Click();
-        dialogProvider.FindAll("button")
+        page.FindAll("button")
             .Single(button => button.TextContent.Contains("Abbrechen", StringComparison.Ordinal))
             .Click();
 
