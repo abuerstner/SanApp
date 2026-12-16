@@ -42,6 +42,17 @@ public sealed class VehiclePagesTests
     }
 
     [Fact]
+    public async Task Vehicle_details_provide_a_popover_host_for_dropdowns_and_date_pickers()
+    {
+        await using var context = CreateContext(manage: true, maintain: true);
+        context.Services.AddSingleton(CreateMediator().Object);
+
+        var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+
+        Assert.Single(page.FindComponents<MudPopoverProvider>());
+    }
+
+    [Fact]
     public async Task Restored_list_filters_are_used_for_first_query()
     {
         await using var context = CreateContext();
