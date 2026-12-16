@@ -1,7 +1,10 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Moq;
 using System.Collections.Concurrent;
 using SanApp.Domain.MedicalDevices;
+using SanApp.Domain.Vehicles;
 using SanApp.Infrastructure.Identity;
 using SanApp.Infrastructure.Persistence;
 using Xunit;
@@ -108,6 +111,136 @@ public sealed class PersistenceModelTests
 
         Assert.Equal(2, settings.WarningMonths);
         Assert.Equal(12, settings.DefaultInspectionIntervalMonths);
+    }
+
+    [Fact]
+    public void Vehicle_model_has_unique_normalized_plates_restricted_types_and_cascading_history()
+    {
+        using var context = CreateContext();
+        var vehicle = context.Model.FindEntityType(typeof(Vehicle));
+        var maintenanceRecord = context.Model.FindEntityType(typeof(VehicleMaintenanceRecord));
+        var mileageEntry = context.Model.FindEntityType(typeof(VehicleMileageEntry));
+        var designModel = context.GetService<IDesignTimeModel>().Model;
+        var vehicleWithConstraints = designModel.FindEntityType(typeof(Vehicle));
+        var maintenanceWithConstraints = designModel.FindEntityType(typeof(VehicleMaintenanceRecord));
+        var mileageWithConstraints = designModel.FindEntityType(typeof(VehicleMileageEntry));
+        var settings = designModel.FindEntityType(typeof(VehicleSettings));
+
+        Assert.NotNull(vehicle);
+        Assert.Contains(vehicle.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Any(property => property.Name == nameof(Vehicle.NormalizedLicensePlate)));
+        Assert.NotNull(maintenanceRecord);
+        Assert.NotNull(mileageEntry);
+        Assert.NotNull(vehicleWithConstraints);
+        Assert.NotNull(maintenanceWithConstraints);
+        Assert.NotNull(mileageWithConstraints);
+        Assert.NotNull(settings);
+        Assert.Contains(vehicleWithConstraints.GetCheckConstraints(), constraint =>
+            constraint.Name == "CK_Vehicles_CurrentMileage_NonNegative");
+        Assert.Contains(maintenanceWithConstraints.GetCheckConstraints(), constraint =>
+            constraint.Name == "CK_VehicleMaintenanceRecords_MileageAtRecord_NonNegative");
+        Assert.Contains(mileageWithConstraints.GetCheckConstraints(), constraint =>
+            constraint.Name == "CK_VehicleMileageEntries_Mileage_NonNegative");
+        Assert.Contains(settings.GetCheckConstraints(), constraint => constraint.Name == "CK_VehicleSettings_Singleton");
+        Assert.Contains(vehicle.GetForeignKeys(), foreignKey =>
+            foreignKey.PrincipalEntityType.ClrType == typeof(VehicleType)
+            && foreignKey.DeleteBehavior == DeleteBehavior.Restrict);
+        Assert.Contains(maintenanceRecord.GetForeignKeys(), foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.Cascade);
+        Assert.Contains(mileageEntry.GetForeignKeys(), foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.Cascade);
+    }
+
+    [Fact]
+    public async Task Ensure_created_persists_vehicle_type_seeds_and_two_month_warning_settings()
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        var types = await context.VehicleTypes.OrderBy(vehicleType => vehicleType.Name)
+            .Select(vehicleType => vehicleType.Name)
+            .ToListAsync(TestContext.Current.CancellationToken)
+            .ConfigureAwait(true);
+        var settings = await context.VehicleSettings.SingleAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+
+        Assert.Equal(5, types.Count);
+        Assert.Contains("RTW", types);
+        Assert.Contains("KTW", types);
+        Assert.Contains("NotfallKTW", types);
+        Assert.Contains("NEF", types);
+        Assert.Contains("Mannschaftstransportwagen", types);
+        Assert.Equal(2, settings.WarningMonths);
+    }
+
+    [Fact]
+    public async Task Database_persists_vehicle_maintenance_and_mileage_histories()
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var vehicleType = await context.VehicleTypes.SingleAsync(
+            item => item.Name == "RTW", TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var currentDate = new DateOnly(2026, 12, 15);
+        Assert.True(Vehicle.TryCreate(
+            VehicleId.New(), "B-5678", "Rufname 3", vehicleType, "Hersteller", "Modell", 2020, 1000,
+            currentDate.AddYears(1), null, currentDate, out var vehicle));
+        Assert.True(vehicle!.TryRecordMaintenance(
+            VehicleMaintenanceType.Maintenance,
+            currentDate,
+            "Werkstatt",
+            1000,
+            "Wartung abgeschlossen",
+            currentDate.AddMonths(6),
+            currentDate,
+            out _,
+            out _));
+        context.Vehicles.Add(vehicle);
+        await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var vehicleId = vehicle.Id;
+        context.ChangeTracker.Clear();
+
+        var savedVehicle = await context.Vehicles
+            .Include(item => item.MaintenanceRecords)
+            .Include(item => item.MileageReadings)
+            .SingleAsync(item => item.Id == vehicleId, TestContext.Current.CancellationToken)
+            .ConfigureAwait(true);
+
+        Assert.Single(savedVehicle.MaintenanceRecords);
+        Assert.Equal(2, savedVehicle.MileageReadings.Count);
+        Assert.Equal(1000, savedVehicle.CurrentMileage);
+        Assert.Equal(currentDate.AddMonths(6), savedVehicle.NextMaintenanceDueDate);
+    }
+
+    [Fact]
+    public async Task Database_rejects_duplicate_normalized_vehicle_license_plates()
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var vehicleType = await context.VehicleTypes.SingleAsync(
+            item => item.Name == "RTW", TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var currentDate = new DateOnly(2026, 12, 15);
+        Assert.True(Vehicle.TryCreate(
+            VehicleId.New(), "B-1234", "Rufname 1", vehicleType, "Hersteller", "Modell", 2020, 1000,
+            currentDate.AddYears(1), null, currentDate, out var first));
+        Assert.True(Vehicle.TryCreate(
+            VehicleId.New(), "b - 1234", "Rufname 2", vehicleType, "Hersteller", "Modell", 2020, 2000,
+            currentDate.AddYears(1), null, currentDate, out var second));
+        context.Vehicles.AddRange(first!, second!);
+
+        await Assert.ThrowsAsync<DbUpdateException>(
+            () => context.SaveChangesAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

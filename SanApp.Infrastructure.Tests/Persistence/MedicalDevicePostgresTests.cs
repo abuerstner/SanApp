@@ -70,6 +70,14 @@ public sealed class MedicalDevicePostgresTests
                 var settings = await setup.MedicalDeviceSettings.SingleAsync(token);
                 Assert.Equal(2, settings.WarningMonths);
                 Assert.Equal(12, settings.DefaultInspectionIntervalMonths);
+                var vehicleSettings = await setup.VehicleSettings.SingleAsync(token);
+                Assert.Equal(2, vehicleSettings.WarningMonths);
+                var vehicleTypeNames = await setup.VehicleTypes.OrderBy(type => type.Name)
+                    .Select(type => type.Name)
+                    .ToArrayAsync(token);
+                Assert.Equal(["KTW", "Mannschaftstransportwagen", "NEF", "NotfallKTW", "RTW"], vehicleTypeNames);
+                Assert.Equal(0, await setup.VehicleMaintenanceRecords.CountAsync(token));
+                Assert.Equal(0, await setup.VehicleMileageEntries.CountAsync(token));
                 var migratedDevice = await setup.MedicalDevices.Include(device => device.Category)
                     .SingleAsync(device => device.Id == new MedicalDeviceId(legacyDeviceId), token);
                 Assert.Equal("MED-000007", migratedDevice.InventoryNumber.Value);

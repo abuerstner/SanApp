@@ -7,6 +7,7 @@ using SanApp.Application.Common.Persistence;
 using SanApp.Application.Authorization;
 using SanApp.Application.Identity;
 using SanApp.Application.Users;
+using SanApp.Application.Vehicles;
 using SanApp.Domain.Common;
 using SanApp.Infrastructure.Email;
 using SanApp.Infrastructure.Events;
@@ -15,6 +16,7 @@ using SanApp.Infrastructure.MedicalDevices;
 using SanApp.Infrastructure.Persistence;
 using SanApp.Infrastructure.Persistence.Repositories;
 using SanApp.Infrastructure.Persistence.Specifications;
+using SanApp.Infrastructure.Vehicles;
 
 namespace SanApp.Infrastructure;
 
@@ -54,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<SanApp.Application.MedicalDevices.IMedicalDeviceStatusSynchronizer, MedicalDeviceStatusSynchronizer>();
         services.AddScoped<SanApp.Application.MedicalDevices.IMedicalDeviceInventoryNumberGenerator, PostgresMedicalDeviceInventoryNumberGenerator>();
         services.AddScoped<SanApp.Application.MedicalDevices.IMedicalDeviceSynchronizationLock, PostgresMedicalDeviceSynchronizationLock>();
+        services.AddScoped<IVehicleClock, BerlinVehicleClock>();
+        services.AddScoped<IVehicleStatusSynchronizer, VehicleStatusSynchronizer>();
         services.AddScoped<MedicalDeviceNotificationDeliveryProcessor>();
         services.AddScoped<PasswordResetRateLimiter>();
         services.AddScoped<IUserInvitationService, UserInvitationService>();

@@ -4,12 +4,15 @@ using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
 using SanApp.Domain.MedicalDevices;
+using SanApp.Domain.Vehicles;
+using SanApp.Application.Vehicles;
 
 namespace SanApp.Application.MedicalDevices;
 
 public sealed class UpdateMedicalDeviceCommandHandler(
     ICurrentUserAuthorization authorization,
     IRepository<MedicalDevice> devices,
+    IRepository<Vehicle> vehicles,
     IRepository<MedicalDeviceCategory> categories,
     IRepository<MedicalDeviceSettings> settingsRepository,
     IUnitOfWork unitOfWork,
@@ -74,11 +77,33 @@ public sealed class UpdateMedicalDeviceCommandHandler(
                     "MedicalDevices.InvalidCategory", "Wählen Sie eine aktive Gerätekategorie aus.", ResultErrorType.Validation));
             }
 
+            var locationLabel = command.LocationLabel;
+            var locationReference = command.LocationReference;
+            if (command.AssignmentType == DeviceAssignmentType.Vehicle)
+            {
+                if (!Guid.TryParse(command.LocationReference, out var assignedVehicleId) || assignedVehicleId == Guid.Empty)
+                {
+                    return OperationResult.Failure(new ResultError(
+                        "MedicalDevices.InvalidVehicle", "Wählen Sie ein aktives Fahrzeug aus.", ResultErrorType.Validation));
+                }
+
+                var assignedVehicle = await vehicles.FirstOrDefaultAsync(
+                    new VehicleByIdSpecification(new VehicleId(assignedVehicleId)), token).ConfigureAwait(false);
+                if (assignedVehicle is null || assignedVehicle.IsDecommissioned)
+                {
+                    return OperationResult.Failure(new ResultError(
+                        "MedicalDevices.InvalidVehicle", "Wählen Sie ein aktives Fahrzeug aus.", ResultErrorType.Validation));
+                }
+
+                locationLabel = $"{assignedVehicle.LicensePlate} – {assignedVehicle.RadioCallSign}";
+                locationReference = assignedVehicle.Id.Value.ToString("D");
+            }
+
             if (command.InspectionIntervalMonths <= 0
                 || !DeviceLocationAssignment.TryCreate(
                     command.AssignmentType,
-                    command.LocationLabel,
-                    command.LocationReference,
+                    locationLabel,
+                    locationReference,
                     out var assignment)
                 || assignment is null
                 || !device.UpdateDetails(

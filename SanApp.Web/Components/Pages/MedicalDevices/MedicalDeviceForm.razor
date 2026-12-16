@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesManage)]
 @using SanApp.Application.MedicalDevices
+@using SanApp.Application.Vehicles
 @using SanApp.Domain.MedicalDevices
 @inject IMediator Mediator
 @inject NavigationManager Navigation
@@ -41,8 +42,27 @@
                         }
                     </MudSelect>
                     <MudDatePicker Label="Anschaffungs- oder Inbetriebnahmedatum" @bind-Date="Form.AcquisitionOrCommissioningDate" Culture="@GermanCulture" Required="true" />
-                    <MudTextField T="string" Label="Standort oder Zuordnung" @bind-Value="Form.LocationLabel" Required="true" />
-                    <MudTextField T="string" Label="Referenz zum Standort oder zur Zuordnung" @bind-Value="Form.LocationReference" />
+                    <MudSelect T="DeviceAssignmentType" Label="Zuordnungsart" Value="@Form.AssignmentType" ValueChanged="AssignmentTypeChangedAsync">
+                        <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.FreeText">Freier Standort</MudSelectItem>
+                        <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.StorageLocation">Lagerort</MudSelectItem>
+                        <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.Vehicle">Fahrzeug</MudSelectItem>
+                        <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.Event">Veranstaltung</MudSelectItem>
+                    </MudSelect>
+                    @if (Form.AssignmentType == DeviceAssignmentType.Vehicle)
+                    {
+                        <MudSelect T="Guid" Label="Fahrzeug" Value="@Form.VehicleId" ValueChanged="VehicleChangedAsync" Required="true">
+                            <MudSelectItem T="Guid" Value="@Guid.Empty">Fahrzeug auswählen</MudSelectItem>
+                            @foreach (var vehicle in ActiveVehicles)
+                            {
+                                <MudSelectItem T="Guid" Value="@vehicle.Id">@vehicle.LicensePlate – @vehicle.RadioCallSign</MudSelectItem>
+                            }
+                        </MudSelect>
+                    }
+                    else
+                    {
+                        <MudTextField T="string" Label="Standort oder Zuordnung" @bind-Value="Form.LocationLabel" Required="true" />
+                        <MudTextField T="string" Label="Referenz zum Standort oder zur Zuordnung" @bind-Value="Form.LocationReference" />
+                    }
                     <MudNumericField T="int" Label="Prüfintervall in Monaten" @bind-Value="Form.InspectionIntervalMonths" Required="true" />
                     <MudDatePicker Label="Nächste Prüfung fällig am" @bind-Date="Form.NextInspectionDueDate" Culture="@GermanCulture" Required="true" />
                     <MudStack Row="true" Spacing="2">
@@ -65,6 +85,7 @@
     private Guid? _loadedId;
     private bool _hasLoaded;
     private IReadOnlyList<MedicalDeviceCategoryResult> Categories { get; set; } = [];
+    private IReadOnlyList<VehicleAssignmentOption> ActiveVehicles { get; set; } = [];
 
     [Parameter]
     public Guid? Id { get; set; }
@@ -132,7 +153,10 @@
                         Manufacturer = device.Manufacturer, Model = device.Model, CategoryId = device.CategoryId,
                         AcquisitionOrCommissioningDate = device.AcquisitionOrCommissioningDate.ToDateTime(TimeOnly.MinValue),
                         AssignmentType = device.AssignmentType, LocationLabel = device.LocationLabel,
-                        LocationReference = device.LocationReference, InspectionIntervalMonths = device.InspectionIntervalMonths,
+                        LocationReference = device.LocationReference,
+                        VehicleId = device.AssignmentType == DeviceAssignmentType.Vehicle
+                            && Guid.TryParse(device.LocationReference, out var vehicleId) ? vehicleId : Guid.Empty,
+                        InspectionIntervalMonths = device.InspectionIntervalMonths,
                         NextInspectionDueDate = device.NextInspectionDueDate.ToDateTime(TimeOnly.MinValue)
                     };
                 }
@@ -161,6 +185,20 @@
 
         if (IsReady && Form is not null)
         {
+            if (Form.AssignmentType == DeviceAssignmentType.Vehicle)
+            {
+                var activeVehicles = await Mediator.QueryAsync(new GetActiveVehiclesForDeviceAssignmentQuery());
+                if (version != _loadVersion) return;
+                if (activeVehicles is null || !activeVehicles.IsSuccess || activeVehicles.Value is null)
+                {
+                    Feedback = activeVehicles?.Errors.FirstOrDefault()?.Message ?? "Die aktiven Fahrzeuge konnten nicht geladen werden.";
+                }
+                else
+                {
+                    ActiveVehicles = activeVehicles.Value;
+                }
+            }
+
             var categories = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(
                 SelectedCategoryId: Form.CategoryId));
             if (version != _loadVersion) return;
@@ -217,6 +255,25 @@
             {
                 Feedback = "Bitte wählen Sie eine Gerätekategorie aus.";
                 return;
+            }
+
+            if (form.AssignmentType == DeviceAssignmentType.Vehicle)
+            {
+                if (ActiveVehicles.Count == 0)
+                {
+                    await LoadActiveVehiclesAsync();
+                    if (version != _loadVersion || !ReferenceEquals(Form, form)) return;
+                }
+
+                var vehicle = ActiveVehicles.FirstOrDefault(item => item.Id == form.VehicleId);
+                if (vehicle is null)
+                {
+                    Feedback = "Bitte wählen Sie ein aktives Fahrzeug aus.";
+                    return;
+                }
+
+                form.LocationReference = form.VehicleId.ToString("D");
+                form.LocationLabel = $"{vehicle.LicensePlate} – {vehicle.RadioCallSign}";
             }
 
             var acquisition = DateOnly.FromDateTime(form.AcquisitionOrCommissioningDate.Value);
@@ -280,6 +337,54 @@
         }
     }
 
+    private Task AssignmentTypeChangedAsync(DeviceAssignmentType assignmentType)
+    {
+        if (Form is null) return Task.CompletedTask;
+        if (Form.AssignmentType == DeviceAssignmentType.Vehicle && assignmentType != DeviceAssignmentType.Vehicle)
+        {
+            Form.LocationLabel = string.Empty;
+            Form.LocationReference = null;
+        }
+
+        Form.AssignmentType = assignmentType;
+        if (assignmentType == DeviceAssignmentType.Vehicle)
+        {
+            Form.VehicleId = Guid.TryParse(Form.LocationReference, out var vehicleId) ? vehicleId : Guid.Empty;
+            return LoadActiveVehiclesAsync();
+        }
+
+        Form.VehicleId = Guid.Empty;
+        return Task.CompletedTask;
+    }
+
+    private Task VehicleChangedAsync(Guid vehicleId)
+    {
+        if (Form is null) return Task.CompletedTask;
+        Form.VehicleId = vehicleId;
+        var vehicle = ActiveVehicles.FirstOrDefault(item => item.Id == vehicleId);
+        if (vehicle is not null)
+        {
+            Form.LocationReference = vehicleId.ToString("D");
+            Form.LocationLabel = $"{vehicle.LicensePlate} – {vehicle.RadioCallSign}";
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadActiveVehiclesAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetActiveVehiclesForDeviceAssignmentQuery());
+        if (result is not null && result.IsSuccess && result.Value is not null)
+        {
+            ActiveVehicles = result.Value;
+        }
+        else
+        {
+            ActiveVehicles = [];
+            Feedback = result?.Errors.FirstOrDefault()?.Message ?? "Die aktiven Fahrzeuge konnten nicht geladen werden.";
+        }
+    }
+
     private static string FieldName(string property) => property switch
     {
         "Id" => "Gerät", "InventoryNumber" => "Inventarnummer", "SerialNumber" => "Seriennummer",
@@ -302,6 +407,7 @@
         public DeviceAssignmentType AssignmentType { get; set; }
         public string LocationLabel { get; set; } = string.Empty;
         public string? LocationReference { get; set; }
+        public Guid VehicleId { get; set; }
         public int InspectionIntervalMonths { get; set; }
         public DateTime? NextInspectionDueDate { get; set; }
     }

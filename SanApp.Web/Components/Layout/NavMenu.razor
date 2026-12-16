@@ -40,6 +40,25 @@
         </details>
         <details class="navigation-group">
             <summary class="navigation-group-header">
+                <MudIcon Icon="@Icons.Material.Filled.DirectionsCar" />
+                <span>Fahrzeugverwaltung</span>
+                <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="navigation-group-chevron" />
+            </summary>
+            <div class="navigation-group-links">
+                <AuthorizeView Policy="@PermissionCatalog.VehiclesView">
+                    <Authorized>
+                        <MudNavLink Href="vehicles" Icon="@Icons.Material.Filled.DirectionsCar">Fahrzeuge</MudNavLink>
+                    </Authorized>
+                </AuthorizeView>
+                <AuthorizeView Policy="@PermissionCatalog.VehiclesNotifications">
+                    <Authorized>
+                        <MudNavLink Href="vehicles/due" Icon="@Icons.Material.Filled.NotificationsActive">Fahrzeugfälligkeiten</MudNavLink>
+                    </Authorized>
+                </AuthorizeView>
+            </div>
+        </details>
+        <details class="navigation-group">
+            <summary class="navigation-group-header">
                 <MudIcon Icon="@Icons.Material.Filled.People" />
                 <span>Benutzerverwaltung</span>
                 <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="navigation-group-chevron" />

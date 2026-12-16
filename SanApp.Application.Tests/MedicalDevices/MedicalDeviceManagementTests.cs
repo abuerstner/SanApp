@@ -5,6 +5,7 @@ using SanApp.Application.Common.Results;
 using SanApp.Application.MedicalDevices;
 using SanApp.Application.Permissions;
 using SanApp.Domain.MedicalDevices;
+using SanApp.Domain.Vehicles;
 using SanApp.Domain.Specifications;
 
 namespace SanApp.Application.Tests.MedicalDevices;
@@ -25,6 +26,7 @@ public sealed class MedicalDeviceManagementTests
         var handler = new CreateMedicalDeviceCommandHandler(
             authorization.Object,
             devices.Object,
+            new Mock<IRepository<Vehicle>>().Object,
             CreateCategoryRepository().Object,
             settings.Object,
             CreateUnitOfWork().Object,
@@ -57,6 +59,7 @@ public sealed class MedicalDeviceManagementTests
         var handler = new CreateMedicalDeviceCommandHandler(
             authorization.Object,
             devices.Object,
+            new Mock<IRepository<Vehicle>>().Object,
             CreateCategoryRepository().Object,
             CreateSettingsRepository().Object,
             CreateUnitOfWork().Object,
@@ -84,6 +87,7 @@ public sealed class MedicalDeviceManagementTests
         var handler = new UpdateMedicalDeviceCommandHandler(
             authorization.Object,
             devices.Object,
+            new Mock<IRepository<Vehicle>>().Object,
             CreateCategoryRepository().Object,
             settings.Object,
             CreateUnitOfWork().Object,
@@ -98,6 +102,77 @@ public sealed class MedicalDeviceManagementTests
         var decommissionedResult = await handler.Handle(UpdateCommand(device.Id.Value), CancellationToken.None);
         Assert.Contains(decommissionedResult.Errors, error => error.Type == ResultErrorType.Conflict);
         Assert.Equal("MED-001", device.InventoryNumber.Value);
+    }
+
+    [Fact]
+    public async Task Update_can_assign_device_to_active_vehicle_using_vehicle_reference()
+    {
+        var device = CreateDevice("MED-001");
+        var vehicle = CreateVehicle();
+        var devices = new Mock<IRepository<MedicalDevice>>();
+        devices.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<MedicalDevice>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(device);
+        var vehicles = new Mock<IRepository<Vehicle>>();
+        vehicles.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<Vehicle>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
+        var handler = new UpdateMedicalDeviceCommandHandler(
+            CreateAuthorization().Object,
+            devices.Object,
+            vehicles.Object,
+            CreateCategoryRepository().Object,
+            CreateSettingsRepository().Object,
+            CreateUnitOfWork().Object,
+            CreateClock(),
+            CreateStatusSynchronizer());
+        var command = UpdateCommand(device.Id.Value) with
+        {
+            AssignmentType = DeviceAssignmentType.Vehicle,
+            LocationReference = vehicle.Id.Value.ToString("D")
+        };
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(DeviceAssignmentType.Vehicle, device.LocationOrAssignment.Type);
+        Assert.Equal(vehicle.Id.Value.ToString("D"), device.LocationOrAssignment.Reference);
+        Assert.Contains(vehicle.LicensePlate, device.LocationOrAssignment.Label);
+    }
+
+    [Fact]
+    public async Task Update_rejects_assignment_to_unknown_or_decommissioned_vehicle()
+    {
+        var device = CreateDevice("MED-001");
+        var vehicle = CreateVehicle();
+        Assert.True(vehicle.TryDecommission("Ersetzt", Today));
+        var devices = new Mock<IRepository<MedicalDevice>>();
+        devices.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<MedicalDevice>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(device);
+        var vehicles = new Mock<IRepository<Vehicle>>();
+        vehicles.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<Vehicle>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
+        var handler = new UpdateMedicalDeviceCommandHandler(
+            CreateAuthorization().Object,
+            devices.Object,
+            vehicles.Object,
+            CreateCategoryRepository().Object,
+            CreateSettingsRepository().Object,
+            CreateUnitOfWork().Object,
+            CreateClock(),
+            CreateStatusSynchronizer());
+
+        var result = await handler.Handle(UpdateCommand(device.Id.Value) with
+        {
+            AssignmentType = DeviceAssignmentType.Vehicle,
+            LocationReference = vehicle.Id.Value.ToString("D")
+        }, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(result.Errors, error => error.Code == "MedicalDevices.InvalidVehicle");
+        Assert.Equal(DeviceAssignmentType.FreeText, device.LocationOrAssignment.Type);
     }
 
     [Fact]
@@ -500,5 +575,14 @@ public sealed class MedicalDeviceManagementTests
             MedicalDeviceId.New(), number, "SER-001", "Hersteller", "Modell", CreateCategory(),
             new DateOnly(2024, 1, 1), assignment, new InspectionInterval(12), Today.AddYears(1), Today, 2, out var device));
         return Assert.IsType<MedicalDevice>(device);
+    }
+
+    private static Vehicle CreateVehicle()
+    {
+        var vehicleType = VehicleType.CreateDefaultTypes().First();
+        Assert.True(Vehicle.TryCreate(
+            VehicleId.New(), "B-5678", "Rufname", vehicleType, "Hersteller", "Modell", 2020, 1000,
+            Today.AddYears(1), null, Today, out var vehicle));
+        return Assert.IsType<Vehicle>(vehicle);
     }
 }

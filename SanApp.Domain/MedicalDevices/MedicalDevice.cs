@@ -177,6 +177,22 @@ public sealed class MedicalDevice : AggregateRoot
         return true;
     }
 
+    public bool TryUpdateLocationAssignment(
+        DeviceLocationAssignment? locationOrAssignment,
+        DateOnly currentDate,
+        int warningMonths)
+    {
+        if (IsDecommissioned || locationOrAssignment is null || warningMonths < 0)
+        {
+            return false;
+        }
+
+        LocationOrAssignment = locationOrAssignment;
+        NormalizedLocationLabel = locationOrAssignment.Label.ToUpperInvariant();
+        RefreshStatusCache(currentDate, warningMonths);
+        return true;
+    }
+
     public bool TryRecordInspection(
         DateOnly inspectionDate,
         string? inspectorOrOrganization,

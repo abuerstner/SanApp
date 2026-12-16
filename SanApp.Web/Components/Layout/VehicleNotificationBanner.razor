@@ -1,0 +1,120 @@
+@using Microsoft.AspNetCore.Components.Routing
+@using SanApp.Application.Vehicles
+@implements IAsyncDisposable
+@inject IMediator Mediator
+@inject IAuthorizationService AuthorizationService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager Navigation
+@inject IServiceProvider Services
+@inject ILogger<VehicleNotificationBanner> Logger
+
+@if (Notice is not null && Notice.Vehicles.Count > 0)
+{
+    <MudAlert Severity="@(Notice.OverdueCount > 0 ? Severity.Error : Severity.Warning)" Class="mb-4">
+        Fahrzeugfristen: @Notice.DueSoonCount bald fällig, @Notice.OverdueCount überfällig.
+        <MudButton Href="/vehicles/due" Size="Size.Small" Variant="Variant.Text">Fälligkeiten ansehen</MudButton>
+    </MudAlert>
+}
+
+@code {
+    private readonly CancellationTokenSource _cancellation = new();
+    private Task? _polling;
+    private bool _refreshing;
+    private bool _refreshAgain;
+    private VehicleChangeNotifier? _notifier;
+    private DueVehiclesNotificationResult? Notice { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _cancellation.IsCancellationRequested) return;
+        Navigation.LocationChanged += OnLocationChanged;
+        AuthenticationStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
+        _notifier = Services.GetService(typeof(VehicleChangeNotifier)) as VehicleChangeNotifier;
+        if (_notifier is not null) _notifier.Changed += OnVehiclesChanged;
+        _polling = PollAsync(_cancellation.Token);
+        await RefreshAsync();
+        if (!_cancellation.IsCancellationRequested) StateHasChanged();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_cancellation.IsCancellationRequested) return;
+        if (_refreshing)
+        {
+            _refreshAgain = true;
+            return;
+        }
+
+        var cancellationToken = _cancellation.Token;
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _refreshAgain = false;
+                var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+                if (!(await AuthorizationService.AuthorizeAsync(user, PermissionCatalog.VehiclesNotifications)).Succeeded)
+                {
+                    Notice = null;
+                    continue;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = await Mediator.QueryAsync(new GetDueOrOverdueVehiclesQuery(), cancellationToken);
+                Notice = result.IsSuccess ? result.Value : null;
+            }
+            while (_refreshAgain && !_cancellation.IsCancellationRequested);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Notice = null;
+            Logger.LogWarning(exception, "Die Fahrzeugfälligkeitshinweise konnten nicht aktualisiert werden.");
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) => OnVehiclesChanged();
+
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> state) => OnVehiclesChanged();
+
+    private void OnVehiclesChanged() => _ = InvokeAsync(async () =>
+    {
+        await RefreshAsync();
+        StateHasChanged();
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        AuthenticationStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+        if (_notifier is not null) _notifier.Changed -= OnVehiclesChanged;
+        await _cancellation.CancelAsync();
+        if (_polling is not null) await _polling;
+        _cancellation.Dispose();
+    }
+}

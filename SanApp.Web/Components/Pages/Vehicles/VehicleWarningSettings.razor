@@ -1,0 +1,117 @@
+@page "/settings/vehicles"
+@page "/vehicles/settings"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.VehiclesConfigure)]
+@using SanApp.Application.Vehicles
+@inject IMediator Mediator
+@inject IServiceProvider Services
+
+<PageTitle>Optionen - Fahrzeuge</PageTitle>
+
+<SettingsOptionsLayout>
+    <MudStack Spacing="3">
+        <MudText Typo="Typo.h5">Fahrzeug-Fristen</MudText>
+        @if (Feedback is not null)
+        {
+            <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+        }
+        @if (IsLoading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else if (SettingsLoaded)
+        {
+            <MudPaper Class="form-card pa-4">
+                <form @onsubmit="SaveAsync" @onsubmit:preventDefault novalidate>
+                    <MudStack Spacing="2">
+                        <MudTextField T="string" Label="Vorwarnzeit in Monaten" InputType="InputType.Number" Immediate="true"
+                                      @bind-Value="WarningMonths" Disabled="@IsSaving"
+                                      Error="@(WarningError is not null)" ErrorText="@WarningError" />
+                        <MudText>Der Vorwarnzeitraum gilt zentral für bald fällige HU- und Wartungstermine.</MudText>
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsSaving">
+                            Speichern
+                        </MudButton>
+                    </MudStack>
+                </form>
+            </MudPaper>
+        }
+    </MudStack>
+</SettingsOptionsLayout>
+
+@code {
+    [PersistentState]
+    public string? WarningMonths { get; set; }
+
+    [PersistentState]
+    public bool SettingsLoaded { get; set; }
+
+    private bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+    private string? WarningError { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (SettingsLoaded) return;
+        IsLoading = true;
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetVehicleWarningSettingsQuery());
+            if (result.IsSuccess && result.Value is not null)
+            {
+                WarningMonths = result.Value.WarningMonths.ToString(CultureInfo.InvariantCulture);
+                SettingsLoaded = true;
+            }
+            else
+            {
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugeinstellungen konnten nicht geladen werden.";
+            }
+        }
+        catch (Exception)
+        {
+            Feedback = "Die Fahrzeugeinstellungen konnten nicht geladen werden.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsSaving || !SettingsLoaded) return;
+        Feedback = null;
+        var warningValid = int.TryParse(WarningMonths, NumberStyles.Integer, CultureInfo.InvariantCulture, out var warning)
+            && warning >= 0;
+        WarningError = warningValid ? null : "Die Vorwarnzeit muss eine ganze Zahl ab null sein.";
+        if (!warningValid) return;
+
+        IsSaving = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new UpdateVehicleWarningSettingsCommand(warning));
+            if (result.IsSuccess && result.Value is not null)
+            {
+                WarningMonths = result.Value.WarningMonths.ToString(CultureInfo.InvariantCulture);
+                (Services.GetService(typeof(VehicleChangeNotifier)) as VehicleChangeNotifier)?.NotifyChanged();
+                FeedbackSeverity = Severity.Success;
+                Feedback = "Die Fahrzeugeinstellungen wurden gespeichert.";
+            }
+            else
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugeinstellungen konnten nicht gespeichert werden.";
+            }
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Die Fahrzeugeinstellungen konnten nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+}

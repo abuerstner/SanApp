@@ -15,6 +15,7 @@ using MudBlazor.Services;
 using SanApp.Application.Common.Results;
 using SanApp.Application.MedicalDevices;
 using SanApp.Application.Permissions;
+using SanApp.Application.Vehicles;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Web.Components.Pages.MedicalDevices;
 using Xunit;
@@ -25,6 +26,7 @@ public sealed class MedicalDeviceFormsTests
 {
     private static readonly Guid DeviceId = Guid.Parse("e58a68fb-56b8-4fb9-93d6-34e101790658");
     private static readonly Guid CategoryId = Guid.Parse("46afc2fd-a1d4-47b6-9a9f-bbc06d4824dc");
+    private static readonly Guid VehicleId = Guid.Parse("a2e1034f-cc99-44d0-960d-c962d7f0d7b8");
 
     [Fact]
     public async Task Create_without_view_loads_separate_defaults_and_sends_all_fields()
@@ -51,8 +53,8 @@ public sealed class MedicalDeviceFormsTests
                 ((CreateMedicalDeviceCommand)command).CategoryId == CategoryId &&
                 ((CreateMedicalDeviceCommand)command).AcquisitionOrCommissioningDate == new DateOnly(2024, 1, 2) &&
                 ((CreateMedicalDeviceCommand)command).AssignmentType == DeviceAssignmentType.Vehicle &&
-                ((CreateMedicalDeviceCommand)command).LocationLabel == "RTW" &&
-                ((CreateMedicalDeviceCommand)command).LocationReference == "123" &&
+                ((CreateMedicalDeviceCommand)command).LocationLabel == "B-1234 – RTW" &&
+                ((CreateMedicalDeviceCommand)command).LocationReference == VehicleId.ToString("D") &&
                 ((CreateMedicalDeviceCommand)command).InspectionIntervalMonths == 12 &&
                 ((CreateMedicalDeviceCommand)command).NextInspectionDueDate == new DateOnly(2027, 3, 4)),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -151,7 +153,8 @@ public sealed class MedicalDeviceFormsTests
         mediator.Verify(service => service.SendCommandAsync(
             It.Is<ICommand<OperationResult<MedicalDeviceResult>>>(command => command is UpdateMedicalDeviceCommand &&
                 ((UpdateMedicalDeviceCommand)command).Id == DeviceId && ((UpdateMedicalDeviceCommand)command).Manufacturer == "Neu" &&
-                ((UpdateMedicalDeviceCommand)command).LocationReference == "123"), It.IsAny<CancellationToken>()), Times.Once);
+                ((UpdateMedicalDeviceCommand)command).LocationReference == VehicleId.ToString("D")),
+            It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
         Assert.Contains("erfolgreich gespeichert", page.Markup);
     }
@@ -501,6 +504,10 @@ public sealed class MedicalDeviceFormsTests
                 It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
                 new MedicalDeviceCategoryResult(CategoryId, "Kategorie", true)])));
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<IReadOnlyList<VehicleAssignmentOption>>>(
+                It.IsAny<IQuery<OperationResult<IReadOnlyList<VehicleAssignmentOption>>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<IReadOnlyList<VehicleAssignmentOption>>.Success([
+                new VehicleAssignmentOption(VehicleId, "B-1234", "RTW")]));
         mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceResult>>(
                 It.IsAny<IQuery<OperationResult<MedicalDeviceResult>>>(), It.IsAny<CancellationToken>()))
             .Returns((IQuery<OperationResult<MedicalDeviceResult>> query, CancellationToken _) =>
@@ -520,11 +527,11 @@ public sealed class MedicalDeviceFormsTests
     }
 
     private static MedicalDeviceResult Device(Guid id) => new(id, "INV-1", "SN-1", "Hersteller", "Modell", "Kategorie",
-        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "RTW", "123", 12, new DateOnly(2027, 3, 4),
+        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "B-1234 – RTW", VehicleId.ToString("D"), 12, new DateOnly(2027, 3, 4),
         DeviceStatus.Operational, true, false, false, false, []);
 
     private static MedicalDeviceManagementResult ManagementDevice(Guid id) => new(id, "INV-1", "SN-1", "Hersteller", "Modell", "Kategorie",
-        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "RTW", "123", 12, new DateOnly(2027, 3, 4))
+        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "B-1234 – RTW", VehicleId.ToString("D"), 12, new DateOnly(2027, 3, 4))
     {
         CategoryId = CategoryId
     };
@@ -539,8 +546,9 @@ public sealed class MedicalDeviceFormsTests
         form.CategoryId = CategoryId;
         form.AcquisitionOrCommissioningDate = new DateTime(2024, 1, 2);
         form.AssignmentType = DeviceAssignmentType.Vehicle;
-        form.LocationLabel = "RTW";
-        form.LocationReference = "123";
+        form.LocationLabel = "B-1234 – RTW";
+        form.LocationReference = VehicleId.ToString("D");
+        form.VehicleId = VehicleId;
         form.NextInspectionDueDate = new DateTime(2027, 3, 4);
     }
 

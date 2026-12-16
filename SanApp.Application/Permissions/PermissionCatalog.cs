@@ -15,6 +15,11 @@ public static class PermissionCatalog
     public const string MedicalDevicesInspect = "MedicalDevices.Inspect";
     public const string MedicalDevicesConfigure = "MedicalDevices.Configure";
     public const string MedicalDevicesNotifications = "MedicalDevices.Notifications";
+    public const string VehiclesView = "Vehicles.View";
+    public const string VehiclesManage = "Vehicles.Manage";
+    public const string VehiclesMaintain = "Vehicles.Maintain";
+    public const string VehiclesConfigure = "Vehicles.Configure";
+    public const string VehiclesNotifications = "Vehicles.Notifications";
 
     private static readonly IReadOnlyList<PermissionDefinition> Definitions = Array.AsReadOnly<PermissionDefinition>(
     [
@@ -28,7 +33,12 @@ public static class PermissionCatalog
         new(MedicalDevicesManage, "Medizinische Geräte verwalten", "Medizinische Geräte anlegen, bearbeiten, sperren und ausmustern."),
         new(MedicalDevicesInspect, "Medizinische Geräte prüfen", "Prüfungen für medizinische Geräte erfassen."),
         new(MedicalDevicesConfigure, "Geräteeinstellungen verwalten", "Zentrale Prüf- und Vorwarneinstellungen ändern."),
-        new(MedicalDevicesNotifications, "Gerätehinweise erhalten", "Fälligkeitshinweise für medizinische Geräte anzeigen und empfangen.")
+        new(MedicalDevicesNotifications, "Gerätehinweise erhalten", "Fälligkeitshinweise für medizinische Geräte anzeigen und empfangen."),
+        new(VehiclesView, "Fahrzeuge ansehen", "Fahrzeuge, Historien und verlastete Geräte anzeigen."),
+        new(VehiclesManage, "Fahrzeuge verwalten", "Fahrzeuge und ihre Kilometerstände verwalten, sperren und ausmustern."),
+        new(VehiclesMaintain, "Fahrzeuge warten", "Wartungen, Reparaturen und HU-Prüfungen dokumentieren."),
+        new(VehiclesConfigure, "Fahrzeugeinstellungen verwalten", "Fahrzeugtypen und zentrale Vorwarneinstellungen verwalten."),
+        new(VehiclesNotifications, "Fahrzeughinweise erhalten", "Fälligkeitshinweise für Wartungen und HU-Prüfungen anzeigen.")
     ]);
 
     public static IReadOnlyList<PermissionDefinition> All => Definitions;

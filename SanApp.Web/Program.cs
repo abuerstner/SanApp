@@ -60,6 +60,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 builder.Services.AddMudServices();
 builder.Services.AddScoped<MedicalDeviceChangeNotifier>();
+builder.Services.AddScoped<VehicleChangeNotifier>();
 builder.Services.AddHostedService<MedicalDeviceNotificationBackgroundService>();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

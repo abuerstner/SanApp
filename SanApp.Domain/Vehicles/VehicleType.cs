@@ -1,0 +1,60 @@
+using SanApp.Domain.Common;
+
+namespace SanApp.Domain.Vehicles;
+
+public sealed class VehicleType : AggregateRoot
+{
+    private VehicleType()
+    {
+    }
+
+    private VehicleType(VehicleTypeId id, string name)
+    {
+        Id = id;
+        Name = name.Trim();
+        NormalizedName = Name.ToUpperInvariant();
+        IsActive = true;
+    }
+
+    public VehicleTypeId Id { get; private set; }
+
+    public string Name { get; private set; } = string.Empty;
+
+    public string NormalizedName { get; private set; } = string.Empty;
+
+    public bool IsActive { get; private set; }
+
+    public static bool TryCreate(VehicleTypeId id, string? name, out VehicleType? vehicleType)
+    {
+        vehicleType = null;
+        if (id.Value == Guid.Empty || string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
+        {
+            return false;
+        }
+
+        vehicleType = new VehicleType(id, name);
+        return true;
+    }
+
+    public bool TryUpdate(string? name, bool isActive)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
+        {
+            return false;
+        }
+
+        Name = name.Trim();
+        NormalizedName = Name.ToUpperInvariant();
+        IsActive = isActive;
+        return true;
+    }
+
+    public static IReadOnlyCollection<VehicleType> CreateDefaultTypes() =>
+    [
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000001")), "RTW"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000002")), "KTW"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000003")), "NotfallKTW"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000004")), "NEF"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000005")), "Mannschaftstransportwagen")
+    ];
+}

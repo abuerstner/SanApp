@@ -103,9 +103,10 @@ public sealed class PermissionNavigationTests
         var navigation = context.Render<NavMenu>();
         var groups = navigation.FindAll("details.navigation-group");
 
-        Assert.Equal(2, groups.Count);
+        Assert.Equal(3, groups.Count);
         Assert.Equal("Geräteverwaltung", groups[0].QuerySelector("summary")?.TextContent.Trim());
-        Assert.Equal("Benutzerverwaltung", groups[1].QuerySelector("summary")?.TextContent.Trim());
+        Assert.Equal("Fahrzeugverwaltung", groups[1].QuerySelector("summary")?.TextContent.Trim());
+        Assert.Equal("Benutzerverwaltung", groups[2].QuerySelector("summary")?.TextContent.Trim());
         Assert.All(groups, group => Assert.Null(group.GetAttribute("open")));
     }
 

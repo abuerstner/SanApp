@@ -1,0 +1,174 @@
+@page "/settings/vehicles/types"
+@page "/vehicles/types"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.VehiclesConfigure)]
+@using SanApp.Application.Vehicles
+@inject IMediator Mediator
+
+<PageTitle>Optionen - Fahrzeugtypen</PageTitle>
+
+<SettingsOptionsLayout>
+    <MudStack Spacing="3">
+        <MudText Typo="Typo.h5">Fahrzeugtypen</MudText>
+        @if (Feedback is not null)
+        {
+            <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+        }
+        <MudPaper Class="form-card pa-4">
+            <MudStack Spacing="2">
+                <MudText Typo="Typo.h6">@(Form?.Id is null ? "Fahrzeugtyp hinzufügen" : "Fahrzeugtyp bearbeiten")</MudText>
+                <MudTextField T="string" Label="Bezeichnung" @bind-Value="Form!.Name" Required="true" MaxLength="100" />
+                @if (Form?.Id is not null)
+                {
+                    <MudSwitch T="bool" Label="Aktiv und für neue Fahrzeuge auswählbar" @bind-Value="Form.IsActive" />
+                }
+                <MudStack Row="true" Spacing="2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@IsSaving">Speichern</MudButton>
+                    @if (Form?.Id is not null)
+                    {
+                        <MudButton Variant="Variant.Text" OnClick="StartNew">Abbrechen</MudButton>
+                    }
+                </MudStack>
+            </MudStack>
+        </MudPaper>
+        @if (IsLoading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else if (Types.Count == 0)
+        {
+            <MudPaper Class="pa-4"><MudText>Es sind noch keine Fahrzeugtypen vorhanden.</MudText></MudPaper>
+        }
+        else
+        {
+            <MudTable T="VehicleTypeResult" Items="Types" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
+                <HeaderContent><MudTh>Fahrzeugtyp</MudTh><MudTh>Status</MudTh><MudTh>Aktionen</MudTh></HeaderContent>
+                <RowTemplate Context="vehicleType">
+                    <MudTd DataLabel="Fahrzeugtyp">@vehicleType.Name</MudTd>
+                    <MudTd DataLabel="Status">@(vehicleType.IsActive ? "Aktiv" : "Inaktiv")</MudTd>
+                    <MudTd DataLabel="Aktionen">
+                        <MudStack Row="true" Spacing="1" Class="table-actions">
+                            <MudButton Size="Size.Small" OnClick="@(() => Edit(vehicleType))">Bearbeiten</MudButton>
+                            <MudButton Size="Size.Small" OnClick="@(() => ToggleAsync(vehicleType))">@(vehicleType.IsActive ? "Deaktivieren" : "Aktivieren")</MudButton>
+                        </MudStack>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudStack>
+</SettingsOptionsLayout>
+
+@code {
+    [PersistentState]
+    public VehicleTypeForm? Form { get; set; }
+
+    private IReadOnlyList<VehicleTypeResult> Types { get; set; } = [];
+    private bool IsLoading { get; set; }
+    private bool IsSaving { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Form ??= new VehicleTypeForm();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetVehicleTypesQuery(IncludeInactive: true));
+            if (result.IsSuccess && result.Value is not null)
+            {
+                Types = result.Value;
+                Feedback = null;
+            }
+            else
+            {
+                Types = [];
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugtypen konnten nicht geladen werden.";
+            }
+        }
+        catch (Exception)
+        {
+            Types = [];
+            Feedback = "Die Fahrzeugtypen konnten nicht geladen werden.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void Edit(VehicleTypeResult vehicleType)
+    {
+        Form = new VehicleTypeForm { Id = vehicleType.Id, Name = vehicleType.Name, IsActive = vehicleType.IsActive };
+        Feedback = null;
+    }
+
+    private void StartNew()
+    {
+        Form = new VehicleTypeForm();
+        Feedback = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsSaving || Form is null) return;
+        IsSaving = true;
+        try
+        {
+            var result = Form.Id is Guid id
+                ? await Mediator.SendAsync(new UpdateVehicleTypeCommand(id, Form.Name, Form.IsActive))
+                : await Mediator.SendAsync(new CreateVehicleTypeCommand(Form.Name));
+            if (!result.IsSuccess || result.Value is null)
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            var successMessage = Form.Id.HasValue ? "Der Fahrzeugtyp wurde aktualisiert." : "Der Fahrzeugtyp wurde angelegt.";
+            StartNew();
+            await LoadAsync();
+            FeedbackSeverity = Severity.Success;
+            Feedback = successMessage;
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Der Fahrzeugtyp konnte nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task ToggleAsync(VehicleTypeResult vehicleType)
+    {
+        var result = vehicleType.IsActive
+            ? await Mediator.SendAsync(new DeactivateVehicleTypeCommand(vehicleType.Id))
+            : await Mediator.SendAsync(new UpdateVehicleTypeCommand(vehicleType.Id, vehicleType.Name, true));
+        if (!result.IsSuccess)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+            return;
+        }
+
+        var successMessage = vehicleType.IsActive ? "Der Fahrzeugtyp wurde deaktiviert." : "Der Fahrzeugtyp wurde aktiviert.";
+        await LoadAsync();
+        FeedbackSeverity = Severity.Success;
+        Feedback = successMessage;
+    }
+
+    public sealed class VehicleTypeForm
+    {
+        public Guid? Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public bool IsActive { get; set; } = true;
+    }
+}

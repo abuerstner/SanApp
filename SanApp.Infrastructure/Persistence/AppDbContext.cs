@@ -5,6 +5,7 @@ using SanApp.Domain.Permissions;
 using SanApp.Domain.Roles;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Domain.Users;
+using SanApp.Domain.Vehicles;
 using SanApp.Infrastructure.Identity;
 using SanApp.Infrastructure.MedicalDevices;
 
@@ -40,6 +41,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<MedicalDeviceNotificationDelivery> MedicalDeviceNotificationDeliveries =>
         Set<MedicalDeviceNotificationDelivery>();
+
+    public DbSet<Vehicle> Vehicles => Set<Vehicle>();
+
+    public DbSet<VehicleType> VehicleTypes => Set<VehicleType>();
+
+    public DbSet<VehicleMaintenanceRecord> VehicleMaintenanceRecords => Set<VehicleMaintenanceRecord>();
+
+    public DbSet<VehicleMileageEntry> VehicleMileageEntries => Set<VehicleMileageEntry>();
+
+    public DbSet<VehicleSettings> VehicleSettings => Set<VehicleSettings>();
 
     public DbSet<PasswordResetRateLimitHit> PasswordResetRateLimitHits => Set<PasswordResetRateLimitHit>();
 
