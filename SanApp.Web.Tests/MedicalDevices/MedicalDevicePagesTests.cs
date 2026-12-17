@@ -53,6 +53,7 @@ public sealed class MedicalDevicePagesTests
         var details = context.Render<MedicalDeviceDetails>(parameters => parameters.Add(page => page.Id, device.Id));
 
         Assert.Contains("INV-123", list.Markup);
+        Assert.Contains("src=\"/pictures/EKG.jpeg\"", list.Markup);
         Assert.Equal(manage, list.Markup.Contains("Gerät erstellen", StringComparison.Ordinal));
         Assert.Equal(manage, list.Markup.Contains($"/medical-devices/{device.Id}/edit", StringComparison.Ordinal));
         Assert.Equal(inspect, list.Markup.Contains($"/medical-devices/{device.Id}/inspect", StringComparison.Ordinal));
@@ -296,7 +297,10 @@ public sealed class MedicalDevicePagesTests
         Guid.NewGuid(), "INV-123", "SN-123", "Hersteller", "Defibrillator", "Notfall",
         new DateOnly(2024, 1, 1), DeviceAssignmentType.StorageLocation, "Lager", "L-1", 12,
         new DateOnly(2027, 1, 15), DeviceStatus.Operational, true, false, false, false,
-        [new DeviceInspectionResult(Guid.NewGuid(), new DateOnly(2026, 1, 15), "Prüfstelle", InspectionOutcome.Failed, "Sichtprüfung", new DateOnly(2027, 1, 15))]);
+        [new DeviceInspectionResult(Guid.NewGuid(), new DateOnly(2026, 1, 15), "Prüfstelle", InspectionOutcome.Failed, "Sichtprüfung", new DateOnly(2027, 1, 15))])
+    {
+        CategoryImagePath = "/pictures/EKG.jpeg"
+    };
 
     public sealed class RestoredMedicalDevicesPage : MedicalDevicesPage
     {

@@ -2,6 +2,8 @@
 @page "/medical-devices/categories"
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesConfigure)]
+@using System.Collections.Generic
+@using System.Threading.Tasks
 @using SanApp.Application.MedicalDevices
 @inject IMediator Mediator
 
@@ -43,9 +45,15 @@
         {
             <MudTable T="MedicalDeviceCategoryResult" Items="Categories" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
                 <HeaderContent>
-                    <MudTh>Kategorie</MudTh><MudTh>Status</MudTh><MudTh>Aktionen</MudTh>
+                    <MudTh>Bild</MudTh><MudTh>Kategorie</MudTh><MudTh>Status</MudTh><MudTh>Aktionen</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="category">
+                    <MudTd DataLabel="Bild">
+                        @if (!string.IsNullOrWhiteSpace(category.ImagePath))
+                        {
+                            <img src="@(category.ImagePath)" alt="Bild für @category.Name" width="56" height="56" style="object-fit:cover;border-radius:4px" />
+                        }
+                    </MudTd>
                     <MudTd DataLabel="Kategorie">@category.Name</MudTd>
                     <MudTd DataLabel="Status">@(category.IsActive ? "Aktiv" : "Inaktiv")</MudTd>
                     <MudTd DataLabel="Aktionen">
@@ -73,7 +81,7 @@
     protected override async Task OnInitializedAsync()
     {
         Form ??= new MedicalDeviceCategoryForm();
-        await LoadAsync();
+        await LoadAsync().ConfigureAwait(false);
     }
 
     private async Task LoadAsync()
@@ -81,7 +89,7 @@
         IsLoading = true;
         try
         {
-            var result = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(IncludeInactive: true));
+            var result = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(IncludeInactive: true)).ConfigureAwait(false);
             if (result.IsSuccess && result.Value is not null)
             {
                 Categories = result.Value.Categories;
@@ -123,8 +131,8 @@
         try
         {
             var result = Form.Id is Guid id
-                ? await Mediator.SendAsync(new UpdateMedicalDeviceCategoryCommand(id, Form.Name, Form.IsActive))
-                : await Mediator.SendAsync(new CreateMedicalDeviceCategoryCommand(Form.Name));
+                ? await Mediator.SendAsync(new UpdateMedicalDeviceCategoryCommand(id, Form.Name, Form.IsActive)).ConfigureAwait(false)
+                : await Mediator.SendAsync(new CreateMedicalDeviceCategoryCommand(Form.Name)).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
                 Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
@@ -133,7 +141,7 @@
 
             var successMessage = Form.Id.HasValue ? "Die Kategorie wurde aktualisiert." : "Die Kategorie wurde angelegt.";
             StartNew();
-            await LoadAsync();
+            await LoadAsync().ConfigureAwait(false);
             FeedbackSeverity = Severity.Success;
             Feedback = successMessage;
         }
@@ -150,7 +158,7 @@
     private async Task ToggleAsync(MedicalDeviceCategoryResult category)
     {
         var result = await Mediator.SendAsync(new UpdateMedicalDeviceCategoryCommand(
-            category.Id, category.Name, !category.IsActive));
+            category.Id, category.Name, !category.IsActive)).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             FeedbackSeverity = Severity.Error;
@@ -159,7 +167,7 @@
         }
 
         var successMessage = category.IsActive ? "Die Kategorie wurde deaktiviert." : "Die Kategorie wurde aktiviert.";
-        await LoadAsync();
+        await LoadAsync().ConfigureAwait(false);
         FeedbackSeverity = Severity.Success;
         Feedback = successMessage;
     }

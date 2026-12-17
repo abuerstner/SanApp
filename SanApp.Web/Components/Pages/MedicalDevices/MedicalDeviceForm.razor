@@ -5,6 +5,7 @@
 @using SanApp.Application.MedicalDevices
 @using SanApp.Application.Vehicles
 @using SanApp.Domain.MedicalDevices
+@using SanApp.Web.Services
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 @inject IAuthorizationService AuthorizationService
@@ -41,6 +42,16 @@
                             <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(category.Name + (category.IsActive ? string.Empty : " (inaktiv, bestehend)"))</MudSelectItem>
                         }
                     </MudSelect>
+                    <label for="medical-device-image">Gerätebild (JPEG, PNG oder WebP; maximal 2 MB)</label>
+                    <InputFile id="medical-device-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
+                    @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
+                    {
+                        <img src="@imageUrl" alt="Gerätebild-Vorschau" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+                    }
+                    @if (Form.HasCustomImage || _uploadedImageData is not null)
+                    {
+                        <MudButton Variant="Variant.Text" OnClick="RemoveUploadedImage">Individuelles Bild entfernen</MudButton>
+                    }
                     <MudDatePicker Label="Anschaffungs- oder Inbetriebnahmedatum" @bind-Date="Form.AcquisitionOrCommissioningDate" Culture="@GermanCulture" Required="true" />
                     <MudSelect T="DeviceAssignmentType" Label="Zuordnungsart" Value="@Form.AssignmentType" ValueChanged="AssignmentTypeChangedAsync">
                         <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.FreeText">Freier Standort</MudSelectItem>
@@ -84,6 +95,9 @@
     private int _loadVersion;
     private Guid? _loadedId;
     private bool _hasLoaded;
+    private byte[]? _uploadedImageData;
+    private string? _uploadedImageContentType;
+    private bool _removeImage;
     private IReadOnlyList<MedicalDeviceCategoryResult> Categories { get; set; } = [];
     private IReadOnlyList<VehicleAssignmentOption> ActiveVehicles { get; set; } = [];
 
@@ -103,11 +117,24 @@
     private string? Feedback { get; set; }
     private string InventoryNumberDisplay => Id.HasValue ? Form?.InventoryNumber ?? string.Empty : "Wird automatisch vergeben";
     private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private string? ImagePreviewUrl => _uploadedImageData is not null && _uploadedImageContentType is not null
+        ? $"data:{_uploadedImageContentType};base64,{Convert.ToBase64String(_uploadedImageData)}"
+        : Form is null
+            ? null
+            : Form.HasCustomImage && !_removeImage
+                ? Form.ImageUrl
+                : Categories.FirstOrDefault(category => category.Id == Form.CategoryId)?.ImagePath ?? Form.CategoryImagePath;
 
     protected override async Task OnParametersSetAsync()
     {
         var version = ++_loadVersion;
         var id = Id;
+        if (_loadedId != id)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            _removeImage = false;
+        }
         IsLoading = true;
         IsReady = false;
         Feedback = null;
@@ -157,7 +184,10 @@
                         VehicleId = device.AssignmentType == DeviceAssignmentType.Vehicle
                             && Guid.TryParse(device.LocationReference, out var vehicleId) ? vehicleId : Guid.Empty,
                         InspectionIntervalMonths = device.InspectionIntervalMonths,
-                        NextInspectionDueDate = device.NextInspectionDueDate.ToDateTime(TimeOnly.MinValue)
+                        NextInspectionDueDate = device.NextInspectionDueDate.ToDateTime(TimeOnly.MinValue),
+                        ImageUrl = device.ImageUrl,
+                        CategoryImagePath = device.CategoryImagePath,
+                        HasCustomImage = device.HasCustomImage
                     };
                 }
                 IsReady = true;
@@ -283,7 +313,7 @@
             {
                 var command = new UpdateMedicalDeviceCommand(deviceId, form.SerialNumber, form.Manufacturer,
                     form.Model, categoryId, acquisition, form.AssignmentType, form.LocationLabel, form.LocationReference,
-                    form.InspectionIntervalMonths, due);
+                    form.InspectionIntervalMonths, due, _uploadedImageData, _uploadedImageContentType, _removeImage);
                 var validation = new UpdateMedicalDeviceCommandValidator().Validate(command);
                 if (!validation.IsValid)
                 {
@@ -296,7 +326,7 @@
             {
                 var command = new CreateMedicalDeviceCommand(form.SerialNumber, form.Manufacturer,
                     form.Model, categoryId, acquisition, form.AssignmentType, form.LocationLabel, form.LocationReference,
-                    form.InspectionIntervalMonths, due);
+                    form.InspectionIntervalMonths, due, _uploadedImageData, _uploadedImageContentType);
                 var validation = new CreateMedicalDeviceCommandValidator().Validate(command);
                 if (!validation.IsValid)
                 {
@@ -335,6 +365,33 @@
         {
             IsSaving = false;
         }
+    }
+
+    private async Task ImageChangedAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            var image = await ImageUploadReader.ReadAsync(args.File);
+            _uploadedImageData = image.Data;
+            _uploadedImageContentType = image.ContentType;
+            _removeImage = false;
+            Feedback = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            Feedback = exception.Message;
+        }
+        catch (IOException)
+        {
+            Feedback = "Das Bild konnte nicht gelesen werden.";
+        }
+    }
+
+    private void RemoveUploadedImage()
+    {
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
+        _removeImage = Form?.HasCustomImage == true;
     }
 
     private Task AssignmentTypeChangedAsync(DeviceAssignmentType assignmentType)
@@ -410,5 +467,8 @@
         public Guid VehicleId { get; set; }
         public int InspectionIntervalMonths { get; set; }
         public DateTime? NextInspectionDueDate { get; set; }
+        public string? ImageUrl { get; set; }
+        public string? CategoryImagePath { get; set; }
+        public bool HasCustomImage { get; set; }
     }
 }

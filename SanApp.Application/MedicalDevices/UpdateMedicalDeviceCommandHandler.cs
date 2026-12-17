@@ -3,6 +3,7 @@ using SanApp.Application.Authorization;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
+using SanApp.Domain.Common;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Domain.Vehicles;
 using SanApp.Application.Vehicles;
@@ -32,6 +33,15 @@ public sealed class UpdateMedicalDeviceCommandHandler(
             if (!permission.IsSuccess)
             {
                 return permission;
+            }
+
+            if (!ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType)
+                || command.RemoveImage && command.ImageData is not null)
+            {
+                return OperationResult.Failure(new ResultError(
+                    "MedicalDevices.InvalidImage",
+                    "Das Bild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.",
+                    ResultErrorType.Validation));
             }
 
             var synchronization = await statusSynchronizer.SynchronizeAsync(token).ConfigureAwait(false);
@@ -75,6 +85,14 @@ public sealed class UpdateMedicalDeviceCommandHandler(
             {
                 return OperationResult.Failure(new ResultError(
                     "MedicalDevices.InvalidCategory", "Wählen Sie eine aktive Gerätekategorie aus.", ResultErrorType.Validation));
+            }
+
+            if (command.ImageData is not null && !ImageUpload.IsValid(command.ImageData, command.ImageContentType))
+            {
+                return OperationResult.Failure(new ResultError(
+                    "MedicalDevices.InvalidImage",
+                    "Das Bild konnte nicht übernommen werden.",
+                    ResultErrorType.Validation));
             }
 
             var locationLabel = command.LocationLabel;
@@ -125,6 +143,18 @@ public sealed class UpdateMedicalDeviceCommandHandler(
                         ? "Ausgemusterte Geräte können nicht mehr geändert werden."
                         : "Die Gerätedaten sind ungültig.",
                     device.IsDecommissioned ? ResultErrorType.Conflict : ResultErrorType.Validation));
+            }
+
+            if (command.RemoveImage)
+            {
+                device.RemoveImage();
+            }
+            else if (command.ImageData is not null && !device.TrySetImage(command.ImageData, command.ImageContentType))
+            {
+                return OperationResult.Failure(new ResultError(
+                    "MedicalDevices.InvalidImage",
+                    "Das Bild konnte nicht übernommen werden.",
+                    ResultErrorType.Validation));
             }
 
             updatedDevice = MedicalDeviceResult.From(device);

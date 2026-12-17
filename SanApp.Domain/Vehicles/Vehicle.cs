@@ -75,6 +75,10 @@ public sealed class Vehicle : AggregateRoot
 
     public string? DecommissionReason { get; private set; }
 
+    public byte[]? ImageData { get; private set; }
+
+    public string? ImageContentType { get; private set; }
+
     public IReadOnlyCollection<VehicleMaintenanceRecord> MaintenanceRecords =>
         _maintenanceRecords.OrderBy(record => record.PerformedDate).ThenBy(record => record.Id).ToArray();
 
@@ -162,6 +166,24 @@ public sealed class Vehicle : AggregateRoot
         NextMaintenanceDueDate = nextMaintenanceDueDate;
         RefreshStatus(currentDate);
         return true;
+    }
+
+    public bool TrySetImage(byte[]? imageData, string? contentType)
+    {
+        if (!ImageUpload.IsValid(imageData, contentType))
+        {
+            return false;
+        }
+
+        ImageData = imageData!.ToArray();
+        ImageContentType = contentType!.ToLowerInvariant();
+        return true;
+    }
+
+    public void RemoveImage()
+    {
+        ImageData = null;
+        ImageContentType = null;
     }
 
     public bool TryLock(string? reason, DateOnly currentDate)

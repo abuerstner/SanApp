@@ -1,4 +1,5 @@
 using FluentValidation;
+using SanApp.Domain.Common;
 
 namespace SanApp.Application.MedicalDevices;
 
@@ -17,5 +18,9 @@ public sealed class UpdateMedicalDeviceCommandValidator : AbstractValidator<Upda
         RuleFor(command => command.LocationReference).MaximumLength(100);
         RuleFor(command => command.InspectionIntervalMonths).GreaterThan(0)
             .WithMessage("Das Prüfintervall muss mindestens einen Monat betragen.");
+        RuleFor(command => command).Must(command =>
+                ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType)
+                && (!command.RemoveImage || command.ImageData is null))
+            .WithMessage("Das Bild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.");
     }
 }

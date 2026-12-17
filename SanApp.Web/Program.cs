@@ -1,12 +1,26 @@
+﻿using System;
 using System.Globalization;
+using System.IO;
+using System.Threading;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.FileProviders;
 using MudBlazor.Services;
+using Cortex.Mediator;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using SanApp.Application;
 using SanApp.Application.Authorization;
+using SanApp.Application.Common.Images;
+using SanApp.Application.Common.Results;
 using SanApp.Application.Identity;
+using SanApp.Application.Permissions;
+using SanApp.Application.MedicalDevices;
+using SanApp.Application.Vehicles;
 using SanApp.Infrastructure;
 using SanApp.Infrastructure.Identity;
 using SanApp.Infrastructure.Persistence;
@@ -92,10 +106,45 @@ if (!app.Environment.IsDevelopment())
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
+var webPicturesPath = Path.Combine(app.Environment.WebRootPath, "pictures");
+var sourcePicturesPath = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", "Pictures"));
+var picturesPath = Directory.Exists(sourcePicturesPath) ? sourcePicturesPath : webPicturesPath;
+if (Directory.Exists(picturesPath))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(picturesPath),
+        RequestPath = "/pictures"
+    });
+}
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
 app.MapStaticAssets();
+app.MapGet("/vehicle-images/{id:guid}", async (Guid id, IMediator mediator, CancellationToken cancellationToken) =>
+    {
+        var result = await mediator.SendQueryAsync<OperationResult<ImageFileResult>>(
+            new GetVehicleImageQuery(id), cancellationToken).ConfigureAwait(false);
+        if (result.IsSuccess && result.Value is not null)
+        {
+            return (IResult)Results.File(result.Value.Content, result.Value.ContentType);
+        }
+
+        return Results.NotFound();
+    })
+    .RequireAuthorization(PermissionCatalog.VehiclesView);
+app.MapGet("/medical-device-images/{id:guid}", async (Guid id, IMediator mediator, CancellationToken cancellationToken) =>
+    {
+        var result = await mediator.SendQueryAsync<OperationResult<ImageFileResult>>(
+            new GetMedicalDeviceImageQuery(id), cancellationToken).ConfigureAwait(false);
+        if (result.IsSuccess && result.Value is not null)
+        {
+            return (IResult)Results.File(result.Value.Content, result.Value.ContentType);
+        }
+
+        return Results.NotFound();
+    })
+    .RequireAuthorization(PermissionCatalog.MedicalDevicesView);
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapDefaultEndpoints();

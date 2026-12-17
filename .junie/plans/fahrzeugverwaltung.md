@@ -14,6 +14,8 @@ Eine berechtigungsgesteuerte Fahrzeugverwaltung für Einsatzfahrzeuge und dynami
 - Status deterministisch priorisieren: Ausgemustert bleibt nicht überwacht; sonst führen manuelle Sperre oder fällige/überfällige HU zu „In Werkstatt / Gesperrt“, fällige Wartung zu „Bedingt einsatzbereit“, andernfalls „Einsatzbereit“.
 - Medizinische Geräte aus Fahrzeug- und Geräteansicht zuweisen, umhängen oder entfernen; Fahrzeugausmusterung darf keine Gerätezuordnungen zurücklassen.
 - Fälligkeitshinweise für berechtigte Benutzer und zentral konfigurierbarer Vorwarnzeitraum (Standard zwei Monate).
+- Individuelle Bilder für Geräte und Fahrzeuge hochladen und in Übersichten als Thumbnail anzeigen; Fahrzeugtypen und Gerätekategorien liefern je ein Standardbild aus `Pictures`, wenn kein individuelles Bild gesetzt ist.
+- Fahrzeugtypen besitzen eine Bildeigenschaft; initiale Gerätekategorien umfassen Absaugpumpe, Beatmungsgerät, EKG/Defi und Pulsoxi und werden mit ihren Standardbildern geseedet.
 - Permissions: `Vehicles.View`, `Vehicles.Manage`, `Vehicles.Maintain`, `Vehicles.Configure`, `Vehicles.Notifications`; Administratoren erhalten wie im bestehenden Modell Vollzugriff.
 - UI-Texte Deutsch; C#-Bezeichner Englisch; MudBlazor mit komponentenweitem `@rendermode InteractiveServer` und `[PersistentState]` für relevante UI-Zustände.
 
@@ -34,6 +36,7 @@ Eine berechtigungsgesteuerte Fahrzeugverwaltung für Einsatzfahrzeuge und dynami
 - Gerätezuordnung verwendet ausdrücklich die gewählte bestehende Form: `DeviceLocationAssignment` mit Typ `Vehicle`, lesbarem Fahrzeuglabel und Fahrzeug-ID in `Reference`; es wird kein FK und keine zweite persistierte Zuordnungsliste eingeführt. Das Gerät bleibt Quelle der aktuellen Standortzuordnung; Fahrzeugdetailabfragen finden Geräte über diese Referenz. Zuordnungsänderungen aus beiden Ansichten laufen über transaktionale Mediator-Commands und aktualisieren denselben Standortwert.
 - Application-Schicht erhält Commands, Queries, FluentValidation-Validatoren, Result-DTOs und Specifications für Fahrzeug-/Typverwaltung, Historie, Geräte am Fahrzeug, Warnungseinstellungen und fällige Fahrzeuge. Autorisierung erfolgt in Handlern zusätzlich zu UI-Policies; Repository, Unit of Work, Result-Pattern und Cortex.Mediator bleiben verbindlich.
 - Infrastructure ergänzt EF-Konfigurationen, Migration und initiale Fahrzeugtyp-/Einstellungsdaten. Ausgemusterte Fahrzeuge werden von Statussynchronisierung und Fälligkeitsabfragen ausgeschlossen; eine Ausmusterung muss zugeordnete Geräte vor Abschluss sauber entkoppeln.
+- Individuelle Fahrzeug-/Gerätebilder werden als verwaltete Bilddaten persistiert und über sichere, größen-/formatbegrenzte Uploads gepflegt; Fahrzeugtypen und Gerätekategorien referenzieren Standardbilder aus bereitgestellten `Pictures`-Assets. Listen verwenden das individuelle Bild mit Standardbild-Fallback.
 - MudBlazor-Seiten und -Komponenten ergänzen Fahrzeugübersicht, Details, Bearbeitung, Wartungs-/Kilometerstandsaktionen, Typkonfiguration und Vorwarneinstellungen. Der vorhandene Geräte-Editfluss erhält eine Fahrzeugauswahl; Fahrzeug- und Geräteansichten zeigen konsistente Verlastung. Filter, Tab und Dialogzustände werden persistent gehalten.
 
 ### Komponentenfluss
@@ -92,3 +95,11 @@ Fahrzeughistorien, bidirektionale Geräteverlastung und berechtigungsgesteuerte 
 - Geräte in Fahrzeugdetails nach `DeviceLocationAssignment.Reference` auflisten und in der Geräteverwaltung eine Fahrzeugauswahl bereitstellen; Ausmusterungsdialog zeigt und bereinigt alle betroffenen Zuordnungen.
 - Fahrzeug-Warnungseinstellungen und Due/Overdue-Ansicht bzw. Banner analog zu `MedicalDeviceNotificationBanner.razor` anbinden; Hinweise nur für `Vehicles.Notifications` anzeigen.
 - Application-/bUnit- und Reconnect-Tests für beidseitige Geräteänderungen, Rechte, Vorwarnzeitraum, ausgeschlossene ausgemusterte Fahrzeuge und persistente UI-Zustände ergänzen; Lösung mit aktiviertem Nullable prüfen.
+
+### ✓ Step 5: Bildverwaltung für Fahrzeuge, Geräte und Typen ergänzen
+Individuelle Fahrzeug- und Gerätebilder können hochgeladen und in den Übersichten angezeigt werden; Typ- und Kategorie-Standardbilder stammen aus den Solution-Assets und greifen als Fallback.
+- Assets im Ordner `Pictures` inventarisieren und passend zu den fünf Fahrzeugtypen sowie vier initialen Gerätekategorien zuordnen.
+- Fahrzeugtypen und Gerätekategorien um persistierbare Standardbild-Eigenschaften erweitern und Seed-Daten samt Migration aktualisieren.
+- Upload und Speicherung individueller Bilder für Fahrzeug- und Gerätestammdaten gemäß bestehenden UI-/Application-/Persistence-Konventionen implementieren, mit Format-/Größenvalidierung.
+- Fahrzeug- und Geräteübersichten zeigen Thumbnails individueller Bilder oder das jeweilige Typ-/Kategorie-Standardbild; Detail-/Bearbeitungsformulare unterstützen Bildauswahl und -pflege.
+- Domain/Application-/Infrastructure-/UI-Tests für Uploadvalidierung, Fallbacks, Seed-Daten und Thumbnail-Ausgabe ergänzen und relevante Testprojekte ausführen.

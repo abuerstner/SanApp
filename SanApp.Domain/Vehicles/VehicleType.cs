@@ -8,11 +8,12 @@ public sealed class VehicleType : AggregateRoot
     {
     }
 
-    private VehicleType(VehicleTypeId id, string name)
+    private VehicleType(VehicleTypeId id, string name, string? imagePath)
     {
         Id = id;
         Name = name.Trim();
         NormalizedName = Name.ToUpperInvariant();
+        ImagePath = imagePath;
         IsActive = true;
     }
 
@@ -22,9 +23,15 @@ public sealed class VehicleType : AggregateRoot
 
     public string NormalizedName { get; private set; } = string.Empty;
 
+    public string? ImagePath { get; private set; }
+
     public bool IsActive { get; private set; }
 
-    public static bool TryCreate(VehicleTypeId id, string? name, out VehicleType? vehicleType)
+    public static bool TryCreate(
+        VehicleTypeId id,
+        string? name,
+        out VehicleType? vehicleType,
+        string? imagePath = null)
     {
         vehicleType = null;
         if (id.Value == Guid.Empty || string.IsNullOrWhiteSpace(name) || name.Trim().Length > 100)
@@ -32,7 +39,7 @@ public sealed class VehicleType : AggregateRoot
             return false;
         }
 
-        vehicleType = new VehicleType(id, name);
+        vehicleType = new VehicleType(id, name, imagePath);
         return true;
     }
 
@@ -51,10 +58,10 @@ public sealed class VehicleType : AggregateRoot
 
     public static IReadOnlyCollection<VehicleType> CreateDefaultTypes() =>
     [
-        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000001")), "RTW"),
-        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000002")), "KTW"),
-        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000003")), "NotfallKTW"),
-        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000004")), "NEF"),
-        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000005")), "Mannschaftstransportwagen")
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000001")), "RTW", "/pictures/RTW.jpeg"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000002")), "KTW", "/pictures/KTW.jpeg"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000003")), "NotfallKTW", "/pictures/NotfallRTW.jpeg"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000004")), "NEF", "/pictures/NEF.jpeg"),
+        new VehicleType(new VehicleTypeId(Guid.Parse("21d2f2c6-53d7-4e16-9b20-000000000005")), "Mannschaftstransportwagen", "/pictures/MTW.jpeg")
     ];
 }

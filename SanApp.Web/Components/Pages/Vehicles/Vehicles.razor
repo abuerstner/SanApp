@@ -58,11 +58,17 @@
     {
         <MudTable T="VehicleResult" Items="VehicleRows" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
             <HeaderContent>
-                <MudTh>Kennzeichen</MudTh><MudTh>Funkrufname</MudTh><MudTh>Typ</MudTh>
+                <MudTh>Bild</MudTh><MudTh>Kennzeichen</MudTh><MudTh>Funkrufname</MudTh><MudTh>Typ</MudTh>
                 <MudTh>Hersteller / Modell</MudTh><MudTh>Kilometerstand</MudTh><MudTh>Status</MudTh>
                 <MudTh>HU fällig am</MudTh><MudTh>Wartung fällig am</MudTh><MudTh>Aktionen</MudTh>
             </HeaderContent>
             <RowTemplate Context="vehicle">
+                <MudTd DataLabel="Bild">
+                    @if (!string.IsNullOrWhiteSpace(vehicle.ImageUrl))
+                    {
+                        <img src="@vehicle.ImageUrl" alt="Bild für @vehicle.LicensePlate" width="56" height="56" style="object-fit:cover;border-radius:4px" />
+                    }
+                </MudTd>
                 <MudTd DataLabel="Kennzeichen">@vehicle.LicensePlate</MudTd>
                 <MudTd DataLabel="Funkrufname">@vehicle.RadioCallSign</MudTd>
                 <MudTd DataLabel="Typ">@vehicle.VehicleType</MudTd>

@@ -35,6 +35,7 @@ public sealed class VehiclePagesTests
         var page = context.Render<VehiclesPage>();
 
         Assert.Contains("Fahrzeuge", page.Markup);
+        Assert.Contains("src=\"/pictures/RTW.jpeg\"", page.Markup);
         Assert.Contains("Bedingt einsatzbereit", page.Markup);
         Assert.Contains("HU fällig am", page.Markup);
         Assert.Contains("15.06.2027", page.Markup);
@@ -270,7 +271,7 @@ public sealed class VehiclePagesTests
         var mediator = new Mock<IMediator>();
         var vehicle = CreateVehicleResult();
         var detail = new VehicleDetailResult(vehicle, [], [], []);
-        var types = new[] { new VehicleTypeResult(VehicleTypeId, "RTW", true) };
+        var types = new[] { new VehicleTypeResult(VehicleTypeId, "RTW", true, "/pictures/RTW.jpeg") };
         mediator.Setup(service => service.SendQueryAsync<OperationResult<IReadOnlyList<VehicleTypeResult>>>(
                 It.IsAny<IQuery<OperationResult<IReadOnlyList<VehicleTypeResult>>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<IReadOnlyList<VehicleTypeResult>>.Success(types));
@@ -345,7 +346,10 @@ public sealed class VehiclePagesTests
         false,
         null,
         false,
-        null);
+        null)
+    {
+        VehicleImagePath = "/pictures/RTW.jpeg"
+    };
 
     private static Task ClickAsync<TComponent>(IRenderedComponent<TComponent> page, string text)
         where TComponent : IComponent =>

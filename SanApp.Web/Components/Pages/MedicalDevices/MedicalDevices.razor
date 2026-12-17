@@ -55,10 +55,16 @@
     {
         <MudTable T="MedicalDeviceResult" Items="Devices" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
             <HeaderContent>
-                <MudTh>Inventarnummer</MudTh><MudTh>Gerät</MudTh><MudTh>Kategorie</MudTh>
+                <MudTh>Bild</MudTh><MudTh>Inventarnummer</MudTh><MudTh>Gerät</MudTh><MudTh>Kategorie</MudTh>
                 <MudTh>Standort / Zuordnung</MudTh><MudTh>Status</MudTh><MudTh>Prüfung fällig am</MudTh><MudTh>Aktionen</MudTh>
             </HeaderContent>
             <RowTemplate Context="device">
+                <MudTd DataLabel="Bild">
+                    @if (!string.IsNullOrWhiteSpace(device.ImageUrl))
+                    {
+                        <img src="@device.ImageUrl" alt="Bild für @device.InventoryNumber" width="56" height="56" style="object-fit:cover;border-radius:4px" />
+                    }
+                </MudTd>
                 <MudTd DataLabel="Inventarnummer">@device.InventoryNumber</MudTd>
                 <MudTd DataLabel="Gerät">@device.Manufacturer @device.Model</MudTd>
                 <MudTd DataLabel="Kategorie">@device.Category</MudTd>

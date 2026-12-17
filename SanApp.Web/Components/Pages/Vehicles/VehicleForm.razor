@@ -4,6 +4,7 @@
 @attribute [Authorize(Policy = PermissionCatalog.VehiclesManage)]
 @using SanApp.Application.Vehicles
 @using System.ComponentModel.DataAnnotations
+@using SanApp.Web.Services
 @inject IMediator Mediator
 @inject IServiceProvider Services
 
@@ -37,6 +38,16 @@
                             <MudSelectItem T="Guid?" Value="@((Guid?)type.Id)">@type.Name@(type.IsActive ? string.Empty : " (inaktiv, bestehend)")</MudSelectItem>
                         }
                     </MudSelect>
+                    <label for="vehicle-image">Fahrzeugbild (JPEG, PNG oder WebP; maximal 2 MB)</label>
+                    <InputFile id="vehicle-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
+                    @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
+                    {
+                        <img src="@imageUrl" alt="Fahrzeugbild-Vorschau" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+                    }
+                    @if (Form.HasCustomImage || _uploadedImageData is not null)
+                    {
+                        <MudButton Variant="Variant.Text" OnClick="RemoveUploadedImage">Individuelles Bild entfernen</MudButton>
+                    }
                     <MudTextField T="string" Label="Hersteller" @bind-Value="Form.Manufacturer" Required="true" MaxLength="150" />
                     <MudTextField T="string" Label="Modell" @bind-Value="Form.Model" Required="true" MaxLength="150" />
                     <MudNumericField T="int?" Label="Baujahr / Erstzulassungsjahr" @bind-Value="Form.YearOfManufactureOrRegistration" Required="true" />
@@ -72,6 +83,9 @@
     private int _loadVersion;
     private Guid? _loadedId;
     private bool _hasLoaded;
+    private byte[]? _uploadedImageData;
+    private string? _uploadedImageContentType;
+    private bool _removeImage;
 
     [Parameter]
     public Guid? Id { get; set; }
@@ -86,11 +100,24 @@
     private bool Saved { get; set; }
     private string? Feedback { get; set; }
     private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private string? ImagePreviewUrl => _uploadedImageData is not null && _uploadedImageContentType is not null
+        ? $"data:{_uploadedImageContentType};base64,{Convert.ToBase64String(_uploadedImageData)}"
+        : Form is null
+            ? null
+            : Form.HasCustomImage && !_removeImage
+                ? Form.ImageUrl
+                : VehicleTypes.FirstOrDefault(type => type.Id == Form.VehicleTypeId)?.ImagePath ?? Form.VehicleImagePath;
 
     protected override async Task OnParametersSetAsync()
     {
         var version = ++_loadVersion;
         var id = Id;
+        if (_loadedId != id)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            _removeImage = false;
+        }
         IsLoading = true;
         IsReady = false;
         Feedback = null;
@@ -164,7 +191,10 @@
                 YearOfManufactureOrRegistration = vehicle.YearOfManufactureOrRegistration,
                 CurrentMileage = vehicle.CurrentMileage,
                 NextTechnicalInspectionDueDate = vehicle.NextTechnicalInspectionDueDate.ToDateTime(TimeOnly.MinValue),
-                NextMaintenanceDueDate = vehicle.NextMaintenanceDueDate?.ToDateTime(TimeOnly.MinValue)
+                NextMaintenanceDueDate = vehicle.NextMaintenanceDueDate?.ToDateTime(TimeOnly.MinValue),
+                ImageUrl = vehicle.ImageUrl,
+                VehicleImagePath = vehicle.VehicleImagePath,
+                HasCustomImage = vehicle.HasCustomImage
             };
             if (VehicleTypes.All(type => type.Id != vehicle.VehicleTypeId))
             {
@@ -213,7 +243,10 @@
                     Form.Model,
                     year,
                     DateOnly.FromDateTime(nextInspectionDate),
-                    nextMaintenanceDate))
+                    nextMaintenanceDate,
+                    _uploadedImageData,
+                    _uploadedImageContentType,
+                    _removeImage))
                 : await Mediator.SendAsync(new CreateVehicleCommand(
                     Form.LicensePlate,
                     Form.RadioCallSign,
@@ -223,7 +256,9 @@
                     year,
                     Form.CurrentMileage ?? 0,
                     DateOnly.FromDateTime(nextInspectionDate),
-                    nextMaintenanceDate));
+                    nextMaintenanceDate,
+                    _uploadedImageData,
+                    _uploadedImageContentType));
             if (!result.IsSuccess || result.Value is null)
             {
                 Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
@@ -242,6 +277,33 @@
         {
             IsSaving = false;
         }
+    }
+
+    private async Task ImageChangedAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            var image = await ImageUploadReader.ReadAsync(args.File);
+            _uploadedImageData = image.Data;
+            _uploadedImageContentType = image.ContentType;
+            _removeImage = false;
+            Feedback = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            Feedback = exception.Message;
+        }
+        catch (IOException)
+        {
+            Feedback = "Das Bild konnte nicht gelesen werden.";
+        }
+    }
+
+    private void RemoveUploadedImage()
+    {
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
+        _removeImage = Form?.HasCustomImage == true;
     }
 
     public sealed class VehicleFormModel
@@ -278,5 +340,11 @@
         public DateTime? NextTechnicalInspectionDueDate { get; set; }
 
         public DateTime? NextMaintenanceDueDate { get; set; }
+
+        public string? ImageUrl { get; set; }
+
+        public string? VehicleImagePath { get; set; }
+
+        public bool HasCustomImage { get; set; }
     }
 }

@@ -3,6 +3,7 @@ using SanApp.Application.Authorization;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
+using SanApp.Domain.Common;
 using SanApp.Domain.Vehicles;
 
 namespace SanApp.Application.Vehicles;
@@ -28,6 +29,12 @@ public sealed class UpdateVehicleCommandHandler(
             if (!permission.IsSuccess)
             {
                 return permission;
+            }
+
+            if (!ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType)
+                || command.RemoveImage && command.ImageData is not null)
+            {
+                return VehicleOperationErrors.InvalidVehicle("Das Bild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.");
             }
 
             var synchronization = await statusSynchronizer.SynchronizeAsync(token).ConfigureAwait(false);
@@ -77,6 +84,11 @@ public sealed class UpdateVehicleCommandHandler(
                     ResultErrorType.Conflict);
             }
 
+            if (command.ImageData is not null && !ImageUpload.IsValid(command.ImageData, command.ImageContentType))
+            {
+                return VehicleOperationErrors.InvalidVehicle("Das Bild konnte nicht übernommen werden.");
+            }
+
             if (!vehicle.TryUpdateDetails(
                     command.LicensePlate,
                     command.RadioCallSign,
@@ -92,6 +104,15 @@ public sealed class UpdateVehicleCommandHandler(
                     "Vehicles.UpdateUnavailable",
                     vehicle.IsDecommissioned ? "Ausgemusterte Fahrzeuge können nicht mehr geändert werden." : "Die Fahrzeugdaten sind ungültig.",
                     vehicle.IsDecommissioned ? ResultErrorType.Conflict : ResultErrorType.Validation);
+            }
+
+            if (command.RemoveImage)
+            {
+                vehicle.RemoveImage();
+            }
+            else if (command.ImageData is not null && !vehicle.TrySetImage(command.ImageData, command.ImageContentType))
+            {
+                return VehicleOperationErrors.InvalidVehicle("Das Bild konnte nicht übernommen werden.");
             }
 
             result = VehicleResult.From(vehicle);

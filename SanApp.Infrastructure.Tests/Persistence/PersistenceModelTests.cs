@@ -79,6 +79,7 @@ public sealed class PersistenceModelTests
         var inspection = context.Model.FindEntityType(typeof(DeviceInspection));
         var settings = context.Model.FindEntityType(typeof(MedicalDeviceSettings));
         var category = context.Model.FindEntityType(typeof(MedicalDeviceCategory));
+        var vehicle = context.Model.FindEntityType(typeof(Vehicle));
 
         Assert.NotNull(device);
         Assert.Contains(device.GetIndexes(), index =>
@@ -94,6 +95,9 @@ public sealed class PersistenceModelTests
         Assert.Contains(device.GetForeignKeys(), foreignKey =>
             foreignKey.PrincipalEntityType.ClrType == typeof(MedicalDeviceCategory)
             && foreignKey.DeleteBehavior == DeleteBehavior.Restrict);
+        Assert.Equal(typeof(byte[]), device!.FindProperty(nameof(MedicalDevice.ImageData))!.ClrType);
+        Assert.Equal(typeof(byte[]), vehicle!.FindProperty(nameof(Vehicle.ImageData))!.ClrType);
+        Assert.NotNull(category!.FindProperty(nameof(MedicalDeviceCategory.ImagePath)));
     }
 
     [Fact]
@@ -164,6 +168,14 @@ public sealed class PersistenceModelTests
             .Select(vehicleType => vehicleType.Name)
             .ToListAsync(TestContext.Current.CancellationToken)
             .ConfigureAwait(true);
+        var typeImagePaths = await context.VehicleTypes.ToDictionaryAsync(
+            vehicleType => vehicleType.Name,
+            vehicleType => vehicleType.ImagePath,
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var categoryImagePaths = await context.MedicalDeviceCategories.ToDictionaryAsync(
+            category => category.Name,
+            category => category.ImagePath,
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
         var settings = await context.VehicleSettings.SingleAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         Assert.Equal(5, types.Count);
@@ -172,6 +184,12 @@ public sealed class PersistenceModelTests
         Assert.Contains("NotfallKTW", types);
         Assert.Contains("NEF", types);
         Assert.Contains("Mannschaftstransportwagen", types);
+        Assert.Equal("/pictures/RTW.jpeg", typeImagePaths["RTW"]);
+        Assert.Equal("/pictures/NotfallRTW.jpeg", typeImagePaths["NotfallKTW"]);
+        Assert.Equal("/pictures/Absaugpumpe.jpeg", categoryImagePaths["Absaugpumpe"]);
+        Assert.Equal("/pictures/Beatmungsgerät.jpeg", categoryImagePaths["Beatmungsgerät"]);
+        Assert.Equal("/pictures/EKG.jpeg", categoryImagePaths["EKG/Defi"]);
+        Assert.Equal("/pictures/Pulsoxy.jpeg", categoryImagePaths["Pulsoxi"]);
         Assert.Equal(2, settings.WarningMonths);
     }
 
@@ -191,7 +209,9 @@ public sealed class PersistenceModelTests
         Assert.True(Vehicle.TryCreate(
             VehicleId.New(), "B-5678", "Rufname 3", vehicleType, "Hersteller", "Modell", 2020, 1000,
             currentDate.AddYears(1), null, currentDate, out var vehicle));
-        Assert.True(vehicle!.TryRecordMaintenance(
+        var imageData = new byte[] { 0xff, 0xd8, 0xff };
+        Assert.True(vehicle!.TrySetImage(imageData, "image/jpeg"));
+        Assert.True(vehicle.TryRecordMaintenance(
             VehicleMaintenanceType.Maintenance,
             currentDate,
             "Werkstatt",
@@ -216,6 +236,7 @@ public sealed class PersistenceModelTests
         Assert.Equal(2, savedVehicle.MileageReadings.Count);
         Assert.Equal(1000, savedVehicle.CurrentMileage);
         Assert.Equal(currentDate.AddMonths(6), savedVehicle.NextMaintenanceDueDate);
+        Assert.Equal(imageData, savedVehicle.ImageData);
     }
 
     [Fact]
@@ -271,6 +292,8 @@ public sealed class PersistenceModelTests
         await using var context = new AppDbContext(options);
         await context.Database.EnsureCreatedAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         var device = CreateMedicalDevice("MED-002");
+        var imageData = new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+        Assert.True(device.TrySetImage(imageData, "image/png"));
         Assert.True(device.TryRecordInspection(
             new DateOnly(2026, 12, 10), "Prüfstelle", InspectionOutcome.Failed, "Erstprüfung",
             new DateOnly(2026, 12, 10), 2, out _, out _));
@@ -287,6 +310,7 @@ public sealed class PersistenceModelTests
             .ConfigureAwait(true);
 
         Assert.Equal([1, 2], loadedDevice.Inspections.Select(inspection => inspection.Sequence));
+        Assert.Equal(imageData, loadedDevice.ImageData);
         Assert.Equal(
             [InspectionOutcome.Failed, InspectionOutcome.Passed],
             loadedDevice.Inspections.Select(inspection => inspection.Outcome));
@@ -393,9 +417,11 @@ public sealed class PersistenceModelTests
             new SanApp.Application.MedicalDevices.MedicalDeviceCategoryByNormalizedNameSpecification(
                 "DEFIBRILLATOR", active.Id), token);
 
-        Assert.Single(activeCategories);
-        Assert.Equal(2, selectedLegacyCategories.Count);
-        Assert.Equal(2, allCategories.Count);
+        Assert.Contains(activeCategories, category => category.Id == active.Id);
+        Assert.Equal(5, activeCategories.Count);
+        Assert.Contains(selectedLegacyCategories, category => category.Id == inactive.Id);
+        Assert.Equal(6, selectedLegacyCategories.Count);
+        Assert.Equal(6, allCategories.Count);
         Assert.Equal(active.Id, existingCategory!.Id);
         Assert.Null(excludedCategory);
     }

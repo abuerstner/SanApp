@@ -15,6 +15,71 @@ public sealed class MedicalDeviceManagementTests
     private static readonly DateOnly Today = new(2026, 12, 10);
 
     [Fact]
+    public async Task Create_stores_a_valid_custom_image_and_returns_its_protected_url()
+    {
+        var devices = new Mock<IRepository<MedicalDevice>>();
+        devices.Setup(repository => repository.AddAsync(It.IsAny<MedicalDevice>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var handler = new CreateMedicalDeviceCommandHandler(
+            CreateAuthorization().Object,
+            devices.Object,
+            new Mock<IRepository<Vehicle>>().Object,
+            CreateCategoryRepository().Object,
+            CreateSettingsRepository().Object,
+            CreateUnitOfWork().Object,
+            CreateClock(),
+            CreateStatusSynchronizer(),
+            CreateInventoryNumberGenerator().Object);
+        var imageData = new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+
+        var result = await handler.Handle(CreateCommand() with
+        {
+            ImageData = imageData,
+            ImageContentType = "image/png"
+        }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        var savedDevice = Assert.IsType<MedicalDevice>(Assert.Single(
+            devices.Invocations, invocation => invocation.Method.Name == nameof(IRepository<MedicalDevice>.AddAsync)).Arguments[0]);
+        Assert.Equal(imageData, savedDevice.ImageData);
+        Assert.Equal($"/medical-device-images/{result.Value.Id:D}", result.Value.ImageUrl);
+        Assert.True(result.Value.HasCustomImage);
+    }
+
+    [Fact]
+    public void Medical_device_result_uses_the_category_image_when_no_individual_image_exists()
+    {
+        var result = MedicalDeviceResult.From(CreateDevice("MED-100"));
+
+        Assert.False(result.HasCustomImage);
+        Assert.Equal("/pictures/EKG.jpeg", result.ImageUrl);
+    }
+
+    [Fact]
+    public async Task Get_medical_device_image_requires_view_permission_and_returns_the_stored_image()
+    {
+        var device = CreateDevice("MED-100");
+        var imageData = new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+        Assert.True(device.TrySetImage(imageData, "image/png"));
+        var devices = new Mock<IRepository<MedicalDevice>>();
+        devices.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<MedicalDevice>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(device);
+        var handler = new GetMedicalDeviceImageQueryHandler(
+            CreateAuthorization(PermissionCatalog.MedicalDevicesView).Object,
+            devices.Object,
+            CreateUnitOfWork().Object);
+
+        var result = await handler.Handle(new GetMedicalDeviceImageQuery(device.Id.Value), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal(imageData, result.Value.Content);
+        Assert.Equal("image/png", result.Value.ContentType);
+    }
+
+    [Fact]
     public async Task Create_requires_manage_permission_and_assigns_the_next_inventory_number()
     {
         var authorization = CreateAuthorization();
@@ -506,7 +571,8 @@ public sealed class MedicalDeviceManagementTests
 
     private static MedicalDeviceCategory CreateCategory()
     {
-        Assert.True(MedicalDeviceCategory.TryCreate(new MedicalDeviceCategoryId(TestCategoryId), "Defibrillator", out var category));
+        Assert.True(MedicalDeviceCategory.TryCreate(
+            new MedicalDeviceCategoryId(TestCategoryId), "Defibrillator", out var category, "/pictures/EKG.jpeg"));
         return category!;
     }
 

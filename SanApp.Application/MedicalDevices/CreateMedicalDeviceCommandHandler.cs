@@ -4,6 +4,7 @@ using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
 using SanApp.Application.Vehicles;
+using SanApp.Domain.Common;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Domain.Vehicles;
 
@@ -33,6 +34,11 @@ public sealed class CreateMedicalDeviceCommandHandler(
             if (!permission.IsSuccess)
             {
                 return permission;
+            }
+
+            if (!ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType))
+            {
+                return InvalidDevice("Das Bild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.");
             }
 
             var synchronization = await statusSynchronizer.SynchronizeAsync(token).ConfigureAwait(false);
@@ -115,6 +121,11 @@ public sealed class CreateMedicalDeviceCommandHandler(
                 || device is null)
             {
                 return InvalidDevice("Die Gerätedaten sind ungültig.");
+            }
+
+            if (command.ImageData is not null && !device.TrySetImage(command.ImageData, command.ImageContentType))
+            {
+                return InvalidDevice("Das Bild konnte nicht übernommen werden.");
             }
 
             await devices.AddAsync(device, token).ConfigureAwait(false);

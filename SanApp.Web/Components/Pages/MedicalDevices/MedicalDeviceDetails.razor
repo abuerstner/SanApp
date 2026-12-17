@@ -22,6 +22,10 @@
     }
     else if (Device is not null)
     {
+        @if (!string.IsNullOrWhiteSpace(Device.ImageUrl))
+        {
+            <img src="@Device.ImageUrl" alt="Bild für @Device.InventoryNumber" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+        }
         <MudText Typo="Typo.h5">@Device.Manufacturer @Device.Model (@Device.InventoryNumber)</MudText>
         <MudText>Status: @StatusText(Device.Status) — @(Device.IsOperational ? "Betriebsbereit" : "Nicht betriebsbereit")</MudText>
         @if (Device.IsManuallyLocked) { <MudText>Manuell gesperrt</MudText> }

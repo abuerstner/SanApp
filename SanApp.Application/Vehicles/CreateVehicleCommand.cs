@@ -12,4 +12,6 @@ public sealed record CreateVehicleCommand(
     int YearOfManufactureOrRegistration,
     int CurrentMileage,
     DateOnly NextTechnicalInspectionDueDate,
-    DateOnly? NextMaintenanceDueDate) : ICommand<OperationResult<VehicleResult>>;
+    DateOnly? NextMaintenanceDueDate,
+    byte[]? ImageData = null,
+    string? ImageContentType = null) : ICommand<OperationResult<VehicleResult>>;

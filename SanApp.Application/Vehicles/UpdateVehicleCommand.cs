@@ -12,4 +12,7 @@ public sealed record UpdateVehicleCommand(
     string Model,
     int YearOfManufactureOrRegistration,
     DateOnly NextTechnicalInspectionDueDate,
-    DateOnly? NextMaintenanceDueDate) : ICommand<OperationResult<VehicleResult>>;
+    DateOnly? NextMaintenanceDueDate,
+    byte[]? ImageData = null,
+    string? ImageContentType = null,
+    bool RemoveImage = false) : ICommand<OperationResult<VehicleResult>>;

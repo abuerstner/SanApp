@@ -21,6 +21,14 @@ public sealed record VehicleResult(
     bool IsDecommissioned,
     string? DecommissionReason)
 {
+    public string ImageUrl => HasCustomImage
+        ? $"/vehicle-images/{Id:D}"
+        : VehicleImagePath ?? string.Empty;
+
+    public string? VehicleImagePath { get; init; }
+
+    public bool HasCustomImage { get; init; }
+
     public static VehicleResult From(Vehicle vehicle) => new(
         vehicle.Id.Value,
         vehicle.LicensePlate,
@@ -38,5 +46,9 @@ public sealed record VehicleResult(
         vehicle.IsManuallyLocked,
         vehicle.ManualLockReason,
         vehicle.IsDecommissioned,
-        vehicle.DecommissionReason);
+        vehicle.DecommissionReason)
+    {
+        VehicleImagePath = vehicle.VehicleType.ImagePath,
+        HasCustomImage = vehicle.ImageData is not null && vehicle.ImageContentType is not null
+    };
 }

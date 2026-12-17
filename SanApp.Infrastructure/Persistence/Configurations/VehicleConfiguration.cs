@@ -36,6 +36,8 @@ public sealed class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
         builder.Property(vehicle => vehicle.ManualLockReason).HasMaxLength(500);
         builder.Property(vehicle => vehicle.IsDecommissioned).IsRequired();
         builder.Property(vehicle => vehicle.DecommissionReason).HasMaxLength(500);
+        builder.Property(vehicle => vehicle.ImageData).HasColumnType("bytea");
+        builder.Property(vehicle => vehicle.ImageContentType).HasMaxLength(100);
         builder.HasIndex(vehicle => vehicle.NormalizedLicensePlate)
             .IsUnique()
             .HasDatabaseName("IX_Vehicles_NormalizedLicensePlate");

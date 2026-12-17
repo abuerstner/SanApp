@@ -3,6 +3,7 @@ using SanApp.Application.Authorization;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
+using SanApp.Domain.Common;
 using SanApp.Domain.Vehicles;
 
 namespace SanApp.Application.Vehicles;
@@ -28,6 +29,11 @@ public sealed class CreateVehicleCommandHandler(
             if (!permission.IsSuccess)
             {
                 return permission;
+            }
+
+            if (!ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType))
+            {
+                return VehicleOperationErrors.InvalidVehicle("Das Bild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.");
             }
 
             var synchronization = await statusSynchronizer.SynchronizeAsync(token).ConfigureAwait(false);
@@ -77,6 +83,11 @@ public sealed class CreateVehicleCommandHandler(
                 || vehicle is null)
             {
                 return VehicleOperationErrors.InvalidVehicle();
+            }
+
+            if (command.ImageData is not null && !vehicle.TrySetImage(command.ImageData, command.ImageContentType))
+            {
+                return VehicleOperationErrors.InvalidVehicle("Das Bild konnte nicht übernommen werden.");
             }
 
             await vehicles.AddAsync(vehicle, token).ConfigureAwait(false);

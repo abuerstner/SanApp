@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215171957_AddVehicles";
+    public override string LastMigrationId => "20261216111934_AddVehicleAndDeviceImages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -210,6 +210,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("CategoryId");
 
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
+
                 b.Property<int>("InspectionInterval")
                     .HasColumnType("integer")
                     .HasColumnName("InspectionIntervalMonths");
@@ -291,6 +298,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<string>("ImagePath")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
@@ -311,6 +322,40 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("IX_MedicalDeviceCategories_NormalizedName");
 
                 b.ToTable("MedicalDeviceCategories");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000101"),
+                        ImagePath = "/pictures/Absaugpumpe.jpeg",
+                        IsActive = true,
+                        Name = "Absaugpumpe",
+                        NormalizedName = "ABSAUGPUMPE"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000102"),
+                        ImagePath = "/pictures/Beatmungsgerät.jpeg",
+                        IsActive = true,
+                        Name = "Beatmungsgerät",
+                        NormalizedName = "BEATMUNGSGERÄT"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000103"),
+                        ImagePath = "/pictures/EKG.jpeg",
+                        IsActive = true,
+                        Name = "EKG/Defi",
+                        NormalizedName = "EKG/DEFI"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000104"),
+                        ImagePath = "/pictures/Pulsoxy.jpeg",
+                        IsActive = true,
+                        Name = "Pulsoxi",
+                        NormalizedName = "PULSOXI"
+                    });
             });
 
         modelBuilder.Entity("SanApp.Domain.MedicalDevices.MedicalDeviceSettings", b =>
@@ -534,6 +579,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
 
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
+
                 b.Property<bool>("IsDecommissioned")
                     .HasColumnType("boolean");
 
@@ -699,6 +751,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<string>("ImagePath")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
@@ -724,6 +780,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     new
                     {
                         Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000001"),
+                        ImagePath = "/pictures/RTW.jpeg",
                         IsActive = true,
                         Name = "RTW",
                         NormalizedName = "RTW"
@@ -731,6 +788,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     new
                     {
                         Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000002"),
+                        ImagePath = "/pictures/KTW.jpeg",
                         IsActive = true,
                         Name = "KTW",
                         NormalizedName = "KTW"
@@ -738,6 +796,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     new
                     {
                         Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000003"),
+                        ImagePath = "/pictures/NotfallRTW.jpeg",
                         IsActive = true,
                         Name = "NotfallKTW",
                         NormalizedName = "NOTFALLKTW"
@@ -745,6 +804,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     new
                     {
                         Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000004"),
+                        ImagePath = "/pictures/NEF.jpeg",
                         IsActive = true,
                         Name = "NEF",
                         NormalizedName = "NEF"
@@ -752,6 +812,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     new
                     {
                         Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000005"),
+                        ImagePath = "/pictures/MTW.jpeg",
                         IsActive = true,
                         Name = "Mannschaftstransportwagen",
                         NormalizedName = "MANNSCHAFTSTRANSPORTWAGEN"

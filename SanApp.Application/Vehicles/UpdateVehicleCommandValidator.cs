@@ -1,4 +1,5 @@
 using FluentValidation;
+using SanApp.Domain.Common;
 
 namespace SanApp.Application.Vehicles;
 
@@ -15,5 +16,9 @@ public sealed class UpdateVehicleCommandValidator : AbstractValidator<UpdateVehi
         RuleFor(command => command.Model).NotEmpty().MaximumLength(150);
         RuleFor(command => command.YearOfManufactureOrRegistration).GreaterThanOrEqualTo(1886)
             .WithMessage("Das Baujahr oder Erstzulassungsjahr ist ungültig.");
+        RuleFor(command => command).Must(command =>
+                ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType)
+                && (!command.RemoveImage || command.ImageData is null))
+            .WithMessage("Das Bild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.");
     }
 }

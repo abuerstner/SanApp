@@ -42,8 +42,14 @@
         else
         {
             <MudTable T="VehicleTypeResult" Items="Types" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
-                <HeaderContent><MudTh>Fahrzeugtyp</MudTh><MudTh>Status</MudTh><MudTh>Aktionen</MudTh></HeaderContent>
+                <HeaderContent><MudTh>Bild</MudTh><MudTh>Fahrzeugtyp</MudTh><MudTh>Status</MudTh><MudTh>Aktionen</MudTh></HeaderContent>
                 <RowTemplate Context="vehicleType">
+                    <MudTd DataLabel="Bild">
+                        @if (!string.IsNullOrWhiteSpace(vehicleType.ImagePath))
+                        {
+                            <img src="@vehicleType.ImagePath" alt="Bild für @vehicleType.Name" width="56" height="56" style="object-fit:cover;border-radius:4px" />
+                        }
+                    </MudTd>
                     <MudTd DataLabel="Fahrzeugtyp">@vehicleType.Name</MudTd>
                     <MudTd DataLabel="Status">@(vehicleType.IsActive ? "Aktiv" : "Inaktiv")</MudTd>
                     <MudTd DataLabel="Aktionen">

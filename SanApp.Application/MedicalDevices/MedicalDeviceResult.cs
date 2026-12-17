@@ -22,6 +22,14 @@ public sealed record MedicalDeviceResult(
     bool IsDecommissioned,
     IReadOnlyList<DeviceInspectionResult> Inspections)
 {
+    public string ImageUrl => HasCustomImage
+        ? $"/medical-device-images/{Id:D}"
+        : CategoryImagePath ?? string.Empty;
+
+    public string? CategoryImagePath { get; init; }
+
+    public bool HasCustomImage { get; init; }
+
     public static MedicalDeviceResult From(MedicalDevice device) => new(
         device.Id.Value,
         device.InventoryNumber.Value,
@@ -40,5 +48,9 @@ public sealed record MedicalDeviceResult(
         device.IsManuallyLocked,
         device.IsInspectionLocked,
         device.IsDecommissioned,
-        device.Inspections.Select(DeviceInspectionResult.From).ToArray());
+        device.Inspections.Select(DeviceInspectionResult.From).ToArray())
+    {
+        CategoryImagePath = device.Category.ImagePath,
+        HasCustomImage = device.ImageData is not null && device.ImageContentType is not null
+    };
 }

@@ -26,6 +26,10 @@
     }
     else if (Vehicle is not null)
     {
+        @if (!string.IsNullOrWhiteSpace(Vehicle.ImageUrl))
+        {
+            <img src="@Vehicle.ImageUrl" alt="Bild für @Vehicle.LicensePlate" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+        }
         <MudPaper Class="pa-4">
             <MudStack Spacing="1">
                 <MudText Typo="Typo.h5">@Vehicle.LicensePlate — @Vehicle.RadioCallSign</MudText>

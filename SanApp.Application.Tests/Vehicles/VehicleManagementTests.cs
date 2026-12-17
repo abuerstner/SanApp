@@ -16,6 +16,68 @@ public sealed class VehicleManagementTests
     private static readonly DateOnly Today = new(2026, 12, 15);
 
     [Fact]
+    public async Task Create_stores_a_valid_custom_image_and_reports_the_protected_image_url()
+    {
+        var type = VehicleType.CreateDefaultTypes().First();
+        var vehicles = new Mock<IRepository<Vehicle>>();
+        vehicles.Setup(repository => repository.AddAsync(It.IsAny<Vehicle>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var handler = new CreateVehicleCommandHandler(
+            CreateAuthorization(PermissionCatalog.VehiclesManage).Object,
+            vehicles.Object,
+            CreateTypeRepository(type).Object,
+            CreateUnitOfWork().Object,
+            CreateClock(),
+            CreateVehicleSynchronizer());
+        var imageData = new byte[] { 0xff, 0xd8, 0xff };
+
+        var result = await handler.Handle(CreateCommand(type.Id.Value) with
+        {
+            ImageData = imageData,
+            ImageContentType = "image/jpeg"
+        }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        var savedVehicle = Assert.IsType<Vehicle>(Assert.Single(
+            vehicles.Invocations, invocation => invocation.Method.Name == nameof(IRepository<Vehicle>.AddAsync)).Arguments[0]);
+        Assert.Equal(imageData, savedVehicle.ImageData);
+        Assert.Equal($"/vehicle-images/{result.Value.Id:D}", result.Value.ImageUrl);
+        Assert.True(result.Value.HasCustomImage);
+    }
+
+    [Fact]
+    public void Vehicle_result_uses_the_type_image_when_no_individual_image_exists()
+    {
+        var vehicle = CreateVehicle(VehicleType.CreateDefaultTypes().First(), "B-1000");
+
+        var result = VehicleResult.From(vehicle);
+
+        Assert.False(result.HasCustomImage);
+        Assert.Equal("/pictures/RTW.jpeg", result.ImageUrl);
+    }
+
+    [Fact]
+    public async Task Get_vehicle_image_requires_view_permission_and_returns_the_stored_image()
+    {
+        var type = VehicleType.CreateDefaultTypes().First();
+        var vehicle = CreateVehicle(type, "B-1000");
+        var imageData = new byte[] { 0xff, 0xd8, 0xff };
+        Assert.True(vehicle.TrySetImage(imageData, "image/jpeg"));
+        var handler = new GetVehicleImageQueryHandler(
+            CreateAuthorization(PermissionCatalog.VehiclesView).Object,
+            CreateVehicleRepository(vehicle).Object,
+            CreateUnitOfWork().Object);
+
+        var result = await handler.Handle(new GetVehicleImageQuery(vehicle.Id.Value), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal(imageData, result.Value.Content);
+        Assert.Equal("image/jpeg", result.Value.ContentType);
+    }
+
+    [Fact]
     public async Task Create_requires_manage_permission_and_does_not_add_vehicle_when_forbidden()
     {
         var type = CreateVehicleType();

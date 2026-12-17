@@ -158,6 +158,9 @@ public sealed class VehicleTests
 
         Assert.Equal(["RTW", "KTW", "NotfallKTW", "NEF", "Mannschaftstransportwagen"],
             types.Select(vehicleType => vehicleType.Name));
+        var typeImagePaths = types.ToDictionary(vehicleType => vehicleType.Name, vehicleType => vehicleType.ImagePath);
+        Assert.Equal("/pictures/RTW.jpeg", typeImagePaths["RTW"]);
+        Assert.Equal("/pictures/NotfallRTW.jpeg", typeImagePaths["NotfallKTW"]);
         Assert.Equal(2, settings.WarningMonths);
         Assert.False(settings.Update(-1));
         Assert.Equal(2, settings.WarningMonths);
