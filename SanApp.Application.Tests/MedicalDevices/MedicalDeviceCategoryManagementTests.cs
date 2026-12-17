@@ -1,5 +1,6 @@
 using Moq;
 using SanApp.Application.Authorization;
+using SanApp.Application.Common.Images;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.MedicalDevices;
@@ -59,6 +60,7 @@ public sealed class MedicalDeviceCategoryManagementTests
     public async Task Update_can_deactivate_a_category_without_removing_its_identity()
     {
         var category = CreateCategory("Defibrillator");
+        var imageData = new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
         var categories = new Mock<IRepository<MedicalDeviceCategory>>();
         categories.Setup(repository => repository.FirstOrDefaultAsync(
                 It.IsAny<Specification<MedicalDeviceCategory>>(), It.IsAny<CancellationToken>()))
@@ -69,11 +71,74 @@ public sealed class MedicalDeviceCategoryManagementTests
         var handler = new UpdateMedicalDeviceCategoryCommandHandler(
             CreateAuthorization().Object, categories.Object, CreateUnitOfWork().Object);
 
-        var result = await handler.Handle(new UpdateMedicalDeviceCategoryCommand(CategoryId, "Defibrillator", false), CancellationToken.None);
+        var result = await handler.Handle(new UpdateMedicalDeviceCategoryCommand(
+            CategoryId, "Defibrillator", false, imageData, "image/png"), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.False(result.Value!.IsActive);
         Assert.Equal(CategoryId, category.Id.Value);
+        Assert.Equal(imageData, category.ImageData);
+        Assert.Equal($"/medical-device-category-images/{CategoryId:D}", result.Value.ImagePath);
+    }
+
+    [Fact]
+    public async Task Update_rejects_a_missing_default_image()
+    {
+        var category = CreateCategory("Defibrillator");
+        var categories = new Mock<IRepository<MedicalDeviceCategory>>();
+        categories.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<MedicalDeviceCategory>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(category);
+        var handler = new UpdateMedicalDeviceCategoryCommandHandler(
+            CreateAuthorization().Object, categories.Object, CreateUnitOfWork().Object);
+
+        var result = await handler.Handle(
+            new UpdateMedicalDeviceCategoryCommand(CategoryId, "Defibrillator", true, null, null), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains(result.Errors, error => error.Code == "MedicalDevices.InvalidCategoryImage");
+        Assert.Null(category.ImageData);
+    }
+
+    [Fact]
+    public async Task Set_active_preserves_an_existing_category_image_without_an_upload()
+    {
+        var category = CreateCategory("Defibrillator");
+        var imageData = new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+        Assert.True(category.TrySetImage(imageData, "image/png"));
+        var categories = new Mock<IRepository<MedicalDeviceCategory>>();
+        categories.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<MedicalDeviceCategory>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(category);
+        var handler = new SetMedicalDeviceCategoryActiveCommandHandler(
+            CreateAuthorization().Object, categories.Object, CreateUnitOfWork().Object);
+
+        var result = await handler.Handle(
+            new SetMedicalDeviceCategoryActiveCommand(CategoryId, false), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.False(result.Value!.IsActive);
+        Assert.Equal(imageData, category.ImageData);
+    }
+
+    [Fact]
+    public async Task Get_category_image_returns_the_stored_bytes_to_an_authorized_user()
+    {
+        var category = CreateCategory("Defibrillator");
+        var imageData = new byte[] { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+        Assert.True(category.TrySetImage(imageData, "image/png"));
+        var categories = new Mock<IRepository<MedicalDeviceCategory>>();
+        categories.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<MedicalDeviceCategory>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(category);
+        var handler = new GetMedicalDeviceCategoryImageQueryHandler(
+            CreateAuthorization().Object, categories.Object, CreateUnitOfWork().Object);
+
+        var result = await handler.Handle(new GetMedicalDeviceCategoryImageQuery(CategoryId), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(imageData, Assert.IsType<ImageFileResult>(result.Value).Content);
+        Assert.Equal("image/png", result.Value.ContentType);
     }
 
     [Fact]

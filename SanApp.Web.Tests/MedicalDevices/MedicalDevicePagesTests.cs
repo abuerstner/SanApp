@@ -54,15 +54,295 @@ public sealed class MedicalDevicePagesTests
 
         Assert.Contains("INV-123", list.Markup);
         Assert.Contains("src=\"/pictures/EKG.jpeg\"", list.Markup);
+        var row = list.Find("tbody tr");
+        Assert.Null(row.QuerySelector("td[data-label='Bild'] a")?.GetAttribute("href"));
+        Assert.Null(row.QuerySelector("td[data-label='Inventarnummer'] a")?.GetAttribute("href"));
+        Assert.Null(row.QuerySelector("td[data-label='Gerät'] a")?.GetAttribute("href"));
+        Assert.DoesNotContain("Details", row.QuerySelector("td[data-label='Aktionen']")?.TextContent);
         Assert.Equal(manage, list.Markup.Contains("Gerät erstellen", StringComparison.Ordinal));
-        Assert.Equal(manage, list.Markup.Contains($"/medical-devices/{device.Id}/edit", StringComparison.Ordinal));
-        Assert.Equal(inspect, list.Markup.Contains($"/medical-devices/{device.Id}/inspect", StringComparison.Ordinal));
+        var actionButtons = list.FindComponents<MudIconButton>();
+        var editButtons = actionButtons.Where(button => button.Instance.Icon == Icons.Material.Filled.Edit).ToArray();
+        Assert.Equal(manage, editButtons.Length == 1);
+        Assert.All(editButtons, button => Assert.Null(button.Instance.Href));
+        Assert.All(editButtons, button => Assert.True(button.Instance.OnClick.HasDelegate));
+        var inspectButtons = actionButtons.Where(button => button.Instance.Icon == Icons.Material.Filled.FactCheck).ToArray();
+        Assert.Equal(inspect, inspectButtons.Length == 1);
+        Assert.All(inspectButtons, button => Assert.Null(button.Instance.Href));
+        Assert.All(inspectButtons, button => Assert.True(button.Instance.OnClick.HasDelegate));
+        Assert.Equal(manage, list.Markup.Contains("aria-label=\"Bearbeiten\"", StringComparison.Ordinal));
+        Assert.Equal(inspect, list.Markup.Contains("aria-label=\"Prüfen\"", StringComparison.Ordinal));
         Assert.Equal(manage, details.Markup.Contains("Ausmustern", StringComparison.Ordinal));
         Assert.Equal(inspect, details.Markup.Contains($"/medical-devices/{device.Id}/inspect", StringComparison.Ordinal));
         Assert.Contains("Prüfhistorie", details.Markup);
         Assert.Contains("Prüfstelle", details.Markup);
         Assert.Contains("Nicht bestanden", details.Markup);
         Assert.Contains("15.01.2026", details.Markup);
+        var properties = details.Find("dl.medical-device-properties");
+        Assert.Equal(new[] { "Beschaffung / Inbetriebnahme", "Standort / Zuordnung", "Nächste Prüfung" }, properties.QuerySelectorAll("dt").Select(label => label.TextContent.Trim()).ToArray());
+        Assert.Equal(new[] { "01.01.2024", "Lager (Lagerort)", "15.01.2027 — Prüfintervall: 12 Monate" }, properties.QuerySelectorAll("dd").Select(value => value.TextContent.Trim()).ToArray());
+        Assert.Empty(properties.QuerySelectorAll("table"));
+        Assert.DoesNotContain("Referenz:", details.Markup);
+        var columns = details.FindComponents<MudItem>();
+        Assert.Equal(2, columns.Count);
+        Assert.True(columns[0].Markup.IndexOf("Kategorie: Notfall", StringComparison.Ordinal) < columns[0].Markup.IndexOf("src=\"/pictures/EKG.jpeg\"", StringComparison.Ordinal));
+        Assert.Contains("Hersteller Defibrillator (INV-123)", columns[1].Markup);
+        Assert.Contains("Seriennummer: SN-123", columns[1].Markup);
+        Assert.Contains(columns[1].FindComponents<MudAlert>(), alert => alert.Instance.Severity == Severity.Success);
+    }
+
+    [Theory]
+    [InlineData(DeviceStatus.Operational, "Betriebsbereit", Color.Success)]
+    [InlineData(DeviceStatus.DueSoon, "Bald fällig", Color.Warning)]
+    [InlineData(DeviceStatus.Overdue, "Überfällig / Gesperrt", Color.Error)]
+    [InlineData(DeviceStatus.Defective, "Defekt / Gesperrt", Color.Error)]
+    [InlineData(DeviceStatus.Decommissioned, "Ausgemustert", Color.Default)]
+    public async Task List_shows_status_as_colored_icon_with_status_tooltip(
+        DeviceStatus status, string tooltipText, Color color)
+    {
+        await using var context = CreateContext();
+        var device = CreateDevice() with
+        {
+            Status = status,
+            IsOperational = status is DeviceStatus.Operational or DeviceStatus.DueSoon,
+            IsDecommissioned = status == DeviceStatus.Decommissioned
+        };
+        context.Services.AddSingleton(CreateMediator(device).Object);
+
+        var page = context.Render<MedicalDevicesPage>();
+        var statusCell = page.Find("tbody tr td[data-label='Status']");
+        var expectedIcon = status switch
+        {
+            DeviceStatus.Operational => Icons.Material.Filled.CheckCircle,
+            DeviceStatus.DueSoon => Icons.Material.Filled.Schedule,
+            DeviceStatus.Overdue => Icons.Material.Filled.Error,
+            DeviceStatus.Defective => Icons.Material.Filled.Build,
+            DeviceStatus.Decommissioned => Icons.Material.Filled.Block,
+            _ => Icons.Material.Filled.HelpOutline
+        };
+        var icon = Assert.Single(page.FindComponents<MudIcon>(), component => component.Instance.Icon == expectedIcon);
+        var tooltip = Assert.Single(page.FindComponents<MudTooltip>(), component => component.Instance.Text == tooltipText);
+
+        Assert.Equal(color, icon.Instance.Color);
+        Assert.Equal(tooltipText, tooltip.Instance.Text);
+        Assert.Contains($"aria-label=\"{tooltipText}\"", statusCell.InnerHtml);
+        Assert.DoesNotContain(tooltipText, statusCell.TextContent);
+    }
+
+    [Fact]
+    public async Task Details_link_opens_a_dialog_that_can_be_closed_without_navigation()
+    {
+        await using var context = CreateContext();
+        var device = CreateDevice();
+        context.Services.AddSingleton(CreateMediator(device).Object);
+        var page = context.Render<MedicalDevicesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+
+        var detailsLink = page.FindComponents<MudLink>().First();
+        var openTask = page.InvokeAsync(() => detailsLink.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Prüfhistorie", provider.Markup);
+            Assert.Contains("Schließen", provider.Markup);
+            Assert.DoesNotContain("Zur Übersicht", provider.Markup);
+        });
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Schließen").ClickAsync();
+        await openTask;
+
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Edit_action_in_details_dialog_replaces_it_with_the_edit_dialog()
+    {
+        await using var context = CreateContext(manage: true);
+        var device = CreateDevice();
+        var mediator = CreateMediator(device);
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceManagementResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceManagementResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<MedicalDeviceManagementResult>.Success(new(
+                device.Id, device.InventoryNumber, device.SerialNumber, device.Manufacturer, device.Model, device.Category,
+                device.AcquisitionOrCommissioningDate, device.AssignmentType, device.LocationLabel, device.LocationReference,
+                device.InspectionIntervalMonths, device.NextInspectionDueDate) { CategoryId = CategoryId }));
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCategoriesResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
+                new MedicalDeviceCategoryResult(CategoryId, "Notfall", true, "/pictures/EKG.jpeg")] )));
+        context.Services.AddSingleton(mediator.Object);
+
+        var page = context.Render<MedicalDevicesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var detailsLink = page.FindComponents<MudLink>().First();
+        var openTask = page.InvokeAsync(() => detailsLink.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() => Assert.Contains("Prüfhistorie", provider.Markup));
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Bearbeiten").ClickAsync();
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Gerät bearbeiten", provider.Markup);
+            Assert.Contains("<form", provider.Markup);
+            Assert.DoesNotContain("Prüfhistorie", provider.Markup);
+            Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+            Assert.Single(provider.FindAll(".mud-dialog"));
+        });
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Edit_button_opens_the_edit_form_in_a_dialog()
+    {
+        await using var context = CreateContext(manage: true);
+        var device = CreateDevice();
+        var mediator = CreateMediator(device);
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceManagementResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceManagementResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<MedicalDeviceManagementResult>.Success(new(
+                device.Id, device.InventoryNumber, device.SerialNumber, device.Manufacturer, device.Model, device.Category,
+                device.AcquisitionOrCommissioningDate, device.AssignmentType, device.LocationLabel, device.LocationReference,
+                device.InspectionIntervalMonths, device.NextInspectionDueDate) { CategoryId = CategoryId }));
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCategoriesResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
+                new MedicalDeviceCategoryResult(CategoryId, "Notfall", true, "/pictures/EKG.jpeg")] )));
+        context.Services.AddSingleton(mediator.Object);
+
+        var page = context.Render<MedicalDevicesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var editButton = page.FindComponents<MudIconButton>()
+            .Single(button => button.Instance.Icon == Icons.Material.Filled.Edit);
+        var openTask = page.InvokeAsync(() => editButton.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Gerät bearbeiten", provider.Markup);
+            Assert.Contains("<form", provider.Markup);
+        });
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Create_button_opens_the_create_form_in_a_dialog()
+    {
+        await using var context = CreateContext(manage: true);
+        var device = CreateDevice();
+        var mediator = CreateMediator(device);
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCreationDefaultsResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceCreationDefaultsResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<MedicalDeviceCreationDefaultsResult>.Success(new(12)));
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCategoriesResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
+                new MedicalDeviceCategoryResult(CategoryId, "Notfall", true, "/pictures/EKG.jpeg")] )));
+        context.Services.AddSingleton(mediator.Object);
+
+        var page = context.Render<MedicalDevicesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var createButton = page.FindAll("button").Single(button => button.TextContent.Trim() == "Gerät erstellen");
+        var openTask = createButton.ClickAsync();
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Gerät erfassen", provider.Markup);
+            Assert.Contains("Wird beim Speichern automatisch", provider.Markup);
+            Assert.Contains("<form", provider.Markup);
+        });
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Inspection_button_opens_the_inspection_form_in_a_dialog()
+    {
+        await using var context = CreateContext(inspect: true);
+        var device = CreateDevice();
+        context.Services.AddSingleton(CreateMediator(device).Object);
+
+        var page = context.Render<MedicalDevicesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var inspectButton = page.FindComponents<MudIconButton>()
+            .Single(button => button.Instance.Icon == Icons.Material.Filled.FactCheck);
+        var openTask = page.InvokeAsync(() => inspectButton.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Geräteprüfung erfassen", provider.Markup);
+            Assert.Contains("Prüfungsart und Bemerkungen", provider.Markup);
+            Assert.Contains("<form", provider.Markup);
+        });
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Inspect_action_in_details_dialog_opens_over_details_and_close_returns_to_details()
+    {
+        await using var context = CreateContext(inspect: true);
+        var device = CreateDevice();
+        context.Services.AddSingleton(CreateMediator(device).Object);
+
+        var page = context.Render<MedicalDevicesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var detailsLink = page.FindComponents<MudLink>().First();
+        var openTask = page.InvokeAsync(() => detailsLink.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() => Assert.Contains("Prüfhistorie", provider.Markup));
+        var inspectTask = provider.FindAll("button").Single(button => button.TextContent.Trim() == "Prüfen").ClickAsync();
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Geräteprüfung erfassen", provider.Markup);
+            Assert.Contains("<form", provider.Markup);
+            Assert.Contains("Prüfhistorie", provider.Markup);
+            Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+            Assert.Equal(2, provider.FindAll(".mud-dialog").Count);
+        });
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await inspectTask;
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Prüfhistorie", provider.Markup);
+            Assert.DoesNotContain("Geräteprüfung erfassen", provider.Markup);
+            Assert.Single(provider.FindAll(".mud-dialog"));
+        });
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Schließen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Theory]
+    [InlineData(DeviceStatus.Operational, Severity.Success)]
+    [InlineData(DeviceStatus.DueSoon, Severity.Warning)]
+    [InlineData(DeviceStatus.Overdue, Severity.Error)]
+    [InlineData(DeviceStatus.Defective, Severity.Error)]
+    [InlineData(DeviceStatus.Decommissioned, Severity.Normal)]
+    public async Task Details_show_device_status_in_second_column_with_matching_alert_severity(DeviceStatus status, Severity severity)
+    {
+        await using var context = CreateContext();
+        var device = CreateDevice() with { Status = status };
+        context.Services.AddSingleton(CreateMediator(device).Object);
+
+        var page = context.Render<MedicalDeviceDetails>(parameters => parameters.Add(item => item.Id, device.Id));
+        var columns = page.FindComponents<MudItem>();
+
+        Assert.Equal(2, columns.Count);
+        Assert.Contains(columns[1].FindComponents<MudAlert>(), alert => alert.Instance.Severity == severity);
     }
 
     [Fact]

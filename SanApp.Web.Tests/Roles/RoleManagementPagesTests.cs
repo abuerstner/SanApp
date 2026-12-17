@@ -37,6 +37,14 @@ public sealed class RoleManagementPagesTests
         Assert.Contains("Rollenname", provider.Markup);
         Assert.Contains("Speichern", provider.Markup);
         Assert.Contains("Abbrechen", provider.Markup);
+
+        var closeButton = provider.FindComponent<MudIconButton>();
+        Assert.Equal(Icons.Material.Filled.Close, closeButton.Instance.Icon);
+        Assert.Contains("aria-label=\"Schließen\"", provider.Markup);
+        await provider.InvokeAsync(() => closeButton.Instance.OnClick.InvokeAsync(
+            new Microsoft.AspNetCore.Components.Web.MouseEventArgs()));
+
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
     }
 
     [Fact]

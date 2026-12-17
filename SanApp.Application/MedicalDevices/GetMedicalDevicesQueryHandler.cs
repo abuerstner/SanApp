@@ -3,13 +3,16 @@ using SanApp.Application.Authorization;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
+using SanApp.Application.Vehicles;
 using SanApp.Domain.MedicalDevices;
+using SanApp.Domain.Vehicles;
 
 namespace SanApp.Application.MedicalDevices;
 
 public sealed class GetMedicalDevicesQueryHandler(
     ICurrentUserAuthorization authorization,
     IRepository<MedicalDevice> devices,
+    IRepository<Vehicle> vehicles,
     IUnitOfWork unitOfWork,
     IMedicalDeviceStatusSynchronizer statusSynchronizer)
     : IQueryHandler<GetMedicalDevicesQuery, OperationResult<MedicalDeviceListResult>>
@@ -45,8 +48,36 @@ public sealed class GetMedicalDevicesQueryHandler(
                 query.PageSize);
             var totalCount = await devices.CountAsync(specification, token).ConfigureAwait(false);
             var matches = await devices.ListAsync(specification, token).ConfigureAwait(false);
+            var vehicleLabels = new Dictionary<Guid, string?>();
+            var deviceResults = new List<MedicalDeviceResult>(matches.Count);
+            foreach (var device in matches)
+            {
+                var result = MedicalDeviceResult.From(device);
+                if (device.LocationOrAssignment.Type == DeviceAssignmentType.Vehicle
+                    && Guid.TryParse(device.LocationOrAssignment.Reference, out var vehicleId)
+                    && vehicleId != Guid.Empty)
+                {
+                    if (!vehicleLabels.TryGetValue(vehicleId, out var vehicleLabel))
+                    {
+                        var vehicle = await vehicles.FirstOrDefaultAsync(
+                            new VehicleByIdSpecification(new VehicleId(vehicleId)), token).ConfigureAwait(false);
+                        vehicleLabel = vehicle is null
+                            ? null
+                            : $"{vehicle.RadioCallSign} – {vehicle.LicensePlate}";
+                        vehicleLabels.Add(vehicleId, vehicleLabel);
+                    }
+
+                    if (vehicleLabel is not null)
+                    {
+                        result = result with { LocationLabel = vehicleLabel };
+                    }
+                }
+
+                deviceResults.Add(result);
+            }
+
             deviceList = new MedicalDeviceListResult(
-                matches.Select(MedicalDeviceResult.From).ToArray(),
+                deviceResults,
                 totalCount,
                 query.PageNumber,
                 query.PageSize);

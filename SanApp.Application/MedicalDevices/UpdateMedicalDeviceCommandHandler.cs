@@ -113,7 +113,7 @@ public sealed class UpdateMedicalDeviceCommandHandler(
                         "MedicalDevices.InvalidVehicle", "Wählen Sie ein aktives Fahrzeug aus.", ResultErrorType.Validation));
                 }
 
-                locationLabel = $"{assignedVehicle.LicensePlate} – {assignedVehicle.RadioCallSign}";
+                locationLabel = $"{assignedVehicle.RadioCallSign} – {assignedVehicle.LicensePlate}";
                 locationReference = assignedVehicle.Id.Value.ToString("D");
             }
 

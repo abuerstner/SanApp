@@ -50,7 +50,9 @@ public sealed record MedicalDeviceResult(
         device.IsDecommissioned,
         device.Inspections.Select(DeviceInspectionResult.From).ToArray())
     {
-        CategoryImagePath = device.Category.ImagePath,
+        CategoryImagePath = device.Category.ImageData is not null
+            ? $"/medical-device-category-images/{device.CategoryId.Value:D}"
+            : device.Category.ImagePath,
         HasCustomImage = device.ImageData is not null && device.ImageContentType is not null
     };
 }

@@ -5,6 +5,7 @@ using Cortex.Mediator;
 using Cortex.Mediator.Commands;
 using Cortex.Mediator.Queries;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
@@ -125,6 +126,52 @@ public sealed class VehiclePagesTests
             It.Is<ICommand<OperationResult<VehicleTypeResult>>>(command =>
                 command.GetType() == typeof(DeactivateVehicleTypeCommand)
                 && ((DeactivateVehicleTypeCommand)command).Id == VehicleTypeId),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Vehicle_type_edit_requires_a_default_image_upload_before_saving()
+    {
+        await using var context = CreateContext(configure: true);
+        var mediator = CreateMediator();
+        context.Services.AddSingleton(mediator.Object);
+        var page = context.Render<VehicleTypes>();
+
+        await ClickAsync(page, "Bearbeiten");
+        await ClickAsync(page, "Speichern");
+
+        Assert.Contains("Defaultbild", page.Markup);
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<VehicleTypeResult>>>(command =>
+                command.GetType() == typeof(UpdateVehicleTypeCommand)),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Vehicle_type_edit_upload_passes_the_default_image_to_the_update_command()
+    {
+        await using var context = CreateContext(configure: true);
+        var mediator = CreateMediator();
+        context.Services.AddSingleton(mediator.Object);
+        var page = context.Render<VehicleTypes>();
+
+        await ClickAsync(page, "Bearbeiten");
+        var imageData = new byte[] { 0xff, 0xd8, 0xff };
+        var file = new Mock<IBrowserFile>();
+        file.SetupGet(browserFile => browserFile.Size).Returns(imageData.Length);
+        file.SetupGet(browserFile => browserFile.ContentType).Returns("image/jpeg");
+        file.Setup(browserFile => browserFile.OpenReadStream(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => new MemoryStream(imageData));
+        var inputFile = page.FindComponent<InputFile>();
+        await inputFile.InvokeAsync(() => inputFile.Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([file.Object])));
+        await ClickAsync(page, "Speichern");
+
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<VehicleTypeResult>>>(command =>
+                command is UpdateVehicleTypeCommand update
+                && update.ImageContentType == "image/jpeg"
+                && update.ImageData!.SequenceEqual(imageData)),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

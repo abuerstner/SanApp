@@ -63,7 +63,7 @@ public sealed class AssignMedicalDeviceToVehicleCommandHandler(
                 return VehicleOperationErrors.SettingsUnavailable();
             }
 
-            var label = $"{vehicle.LicensePlate} – {vehicle.RadioCallSign}";
+            var label = $"{vehicle.RadioCallSign} – {vehicle.LicensePlate}";
             if (!DeviceLocationAssignment.TryCreate(DeviceAssignmentType.Vehicle, label, vehicleId.Value.ToString("D"), out var assignment)
                 || !device.TryUpdateLocationAssignment(assignment, clock.GetCurrentDate(), settings.WarningMonths))
             {

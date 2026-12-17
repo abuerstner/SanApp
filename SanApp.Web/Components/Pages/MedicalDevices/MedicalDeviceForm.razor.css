@@ -1,0 +1,32 @@
+.medical-device-form-properties {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.medical-device-form-assignment-fields,
+.medical-device-form-inspection-fields {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.medical-device-form-location-fields {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+@media (max-width: 700px) {
+    .medical-device-form-properties,
+    .medical-device-form-assignment-fields,
+    .medical-device-form-location-fields,
+    .medical-device-form-inspection-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

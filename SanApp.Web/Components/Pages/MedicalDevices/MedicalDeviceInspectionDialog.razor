@@ -1,0 +1,15 @@
+<MudDialog>
+    <TitleContent>
+        <DialogTitle Title="Geräteprüfung erfassen" DialogInstance="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MedicalDeviceInspection Id="@Id" IsDialog="true" />
+    </DialogContent>
+</MudDialog>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+}

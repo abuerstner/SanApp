@@ -145,6 +145,30 @@ app.MapGet("/medical-device-images/{id:guid}", async (Guid id, IMediator mediato
         return Results.NotFound();
     })
     .RequireAuthorization(PermissionCatalog.MedicalDevicesView);
+app.MapGet("/medical-device-category-images/{id:guid}", async (Guid id, IMediator mediator, CancellationToken cancellationToken) =>
+    {
+        var result = await mediator.SendQueryAsync<OperationResult<ImageFileResult>>(
+            new GetMedicalDeviceCategoryImageQuery(id), cancellationToken).ConfigureAwait(false);
+        if (result.IsSuccess && result.Value is not null)
+        {
+            return (IResult)Results.File(result.Value.Content, result.Value.ContentType);
+        }
+
+        return Results.NotFound();
+    })
+    .RequireAuthorization();
+app.MapGet("/vehicle-type-images/{id:guid}", async (Guid id, IMediator mediator, CancellationToken cancellationToken) =>
+    {
+        var result = await mediator.SendQueryAsync<OperationResult<ImageFileResult>>(
+            new GetVehicleTypeImageQuery(id), cancellationToken).ConfigureAwait(false);
+        if (result.IsSuccess && result.Value is not null)
+        {
+            return (IResult)Results.File(result.Value.Content, result.Value.ContentType);
+        }
+
+        return Results.NotFound();
+    })
+    .RequireAuthorization();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 app.MapDefaultEndpoints();

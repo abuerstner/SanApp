@@ -84,7 +84,7 @@ public sealed class CreateMedicalDeviceCommandHandler(
                     return InvalidDevice("Wählen Sie ein aktives Fahrzeug aus.");
                 }
 
-                locationLabel = $"{assignedVehicle.LicensePlate} – {assignedVehicle.RadioCallSign}";
+                locationLabel = $"{assignedVehicle.RadioCallSign} – {assignedVehicle.LicensePlate}";
                 locationReference = assignedVehicle.Id.Value.ToString("D");
             }
 

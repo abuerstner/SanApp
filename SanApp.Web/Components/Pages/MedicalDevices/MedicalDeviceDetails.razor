@@ -5,13 +5,20 @@
 @using SanApp.Domain.MedicalDevices
 @implements IDisposable
 @inject IMediator Mediator
+@inject IDialogService DialogService
 @inject IServiceProvider Services
 
-<PageTitle>Medizinprodukt</PageTitle>
+@if (!IsDialog)
+{
+    <PageTitle>Medizinprodukt</PageTitle>
+}
 
 <MudStack Spacing="3">
-    <MudText Typo="Typo.h4">Medizinprodukt</MudText>
-    <MudButton Href="/medical-devices">Zur Übersicht</MudButton>
+    @if (!IsDialog)
+    {
+        <MudText Typo="Typo.h4">Medizinprodukt</MudText>
+        <MudButton Href="/medical-devices">Zur Übersicht</MudButton>
+    }
     @if (Feedback is not null)
     {
         <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
@@ -22,29 +29,47 @@
     }
     else if (Device is not null)
     {
-        @if (!string.IsNullOrWhiteSpace(Device.ImageUrl))
-        {
-            <img src="@Device.ImageUrl" alt="Bild für @Device.InventoryNumber" width="180" height="120" style="object-fit:cover;border-radius:4px" />
-        }
-        <MudText Typo="Typo.h5">@Device.Manufacturer @Device.Model (@Device.InventoryNumber)</MudText>
-        <MudText>Status: @StatusText(Device.Status) — @(Device.IsOperational ? "Betriebsbereit" : "Nicht betriebsbereit")</MudText>
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="@(string.IsNullOrWhiteSpace(Device.ImageUrl) ? 12 : 4)">
+                <MudText>Kategorie: @Device.Category</MudText>
+                @if (!string.IsNullOrWhiteSpace(Device.ImageUrl))
+                {
+                    <img src="@Device.ImageUrl" alt="Bild für @Device.InventoryNumber" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+                }
+            </MudItem>
+            <MudItem xs="12" sm="@(string.IsNullOrWhiteSpace(Device.ImageUrl) ? 12 : 8)">
+                <MudText Typo="Typo.h5">@Device.Manufacturer @Device.Model (@Device.InventoryNumber)</MudText>
+                <MudText>Seriennummer: @Device.SerialNumber</MudText>
+                <MudAlert Severity="@StatusSeverity(Device.Status)" Icon="@StatusIcon(Device.Status)">
+                    Status: @StatusText(Device.Status) — @(Device.IsOperational ? "Betriebsbereit" : "Nicht betriebsbereit")
+                </MudAlert>
+            </MudItem>
+        </MudGrid>
         @if (Device.IsManuallyLocked) { <MudText>Manuell gesperrt</MudText> }
         @if (Device.IsInspectionLocked) { <MudText>Wegen nicht bestandener Prüfung gesperrt</MudText> }
         @if (Device.Status == DeviceStatus.Overdue) { <MudText>Wegen überfälliger Prüfung gesperrt</MudText> }
-        <MudText>Seriennummer: @Device.SerialNumber</MudText>
-        <MudText>Kategorie: @Device.Category</MudText>
-        <MudText>Beschaffung / Inbetriebnahme: @FormatDate(Device.AcquisitionOrCommissioningDate)</MudText>
-        <MudText>Standort / Zuordnung: @Device.LocationLabel (@AssignmentText(Device.AssignmentType))</MudText>
-        @if (!string.IsNullOrWhiteSpace(Device.LocationReference)) { <MudText>Referenz: @Device.LocationReference</MudText> }
-        <MudText>Prüfintervall: @Device.InspectionIntervalMonths Monate</MudText>
-        <MudText>Nächste Prüfung: @FormatDate(Device.NextInspectionDueDate)</MudText>
+        <dl class="medical-device-properties">
+            <dt>Beschaffung / Inbetriebnahme</dt>
+            <dd>@FormatDate(Device.AcquisitionOrCommissioningDate)</dd>
+            <dt>Standort / Zuordnung</dt>
+            <dd>@Device.LocationLabel (@AssignmentText(Device.AssignmentType))</dd>
+            <dt>Nächste Prüfung</dt>
+            <dd>@FormatDate(Device.NextInspectionDueDate) — Prüfintervall: @Device.InspectionIntervalMonths Monate</dd>
+        </dl>
 
         @if (!Device.IsDecommissioned)
         {
             <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
                 <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
                     <Authorized>
-                        <MudButton Href="@($"/medical-devices/{Device.Id}/edit")">Bearbeiten</MudButton>
+                        @if (IsDialog)
+                        {
+                            <MudButton OnClick="RequestEditAsync">Bearbeiten</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Href="@($"/medical-devices/{Device.Id}/edit")">Bearbeiten</MudButton>
+                        }
                         @if (Device.IsManuallyLocked)
                         {
                             <MudButton Disabled="@IsExecuting" OnClick="@(() => PendingAction = DeviceAction.Unlock)">Entsperren</MudButton>
@@ -57,7 +82,16 @@
                     </Authorized>
                 </AuthorizeView>
                 <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesInspect">
-                    <Authorized><MudButton Href="@($"/medical-devices/{Device.Id}/inspect")">Prüfen</MudButton></Authorized>
+                    <Authorized>
+                        @if (IsDialog)
+                        {
+                            <MudButton OnClick="RequestInspectionAsync">Prüfen</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Href="@($"/medical-devices/{Device.Id}/inspect")">Prüfen</MudButton>
+                        }
+                    </Authorized>
                 </AuthorizeView>
             </MudStack>
         }
@@ -96,6 +130,8 @@
 
 @code {
     [Parameter] public Guid Id { get; set; }
+    [Parameter] public bool IsDialog { get; set; }
+    [Parameter] public EventCallback OnEdit { get; set; }
 
     private MedicalDeviceResult? Device { get; set; }
     private DeviceAction? PendingAction { get; set; }
@@ -156,6 +192,21 @@
         }
     }
 
+    private Task RequestEditAsync() => OnEdit.InvokeAsync();
+
+    private async Task RequestInspectionAsync()
+    {
+        var dialog = await DialogService.ShowAsync<MedicalDeviceInspectionDialog>(
+            "Geräteprüfung erfassen",
+            new DialogParameters { [nameof(MedicalDeviceInspectionDialog.Id)] = Id },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
     private async Task ConfirmAsync()
     {
         if (PendingAction is null || Device is null || IsExecuting) return;
@@ -210,6 +261,23 @@
         DeviceStatus.Operational => "Betriebsbereit", DeviceStatus.DueSoon => "Bald fällig",
         DeviceStatus.Overdue => "Überfällig", DeviceStatus.Defective => "Defekt",
         DeviceStatus.Decommissioned => "Ausgemustert", _ => "Unbekannt"
+    };
+    private static Severity StatusSeverity(DeviceStatus status) => status switch
+    {
+        DeviceStatus.Operational => Severity.Success,
+        DeviceStatus.DueSoon => Severity.Warning,
+        DeviceStatus.Overdue or DeviceStatus.Defective => Severity.Error,
+        DeviceStatus.Decommissioned => Severity.Normal,
+        _ => Severity.Normal
+    };
+    private static string StatusIcon(DeviceStatus status) => status switch
+    {
+        DeviceStatus.Operational => Icons.Material.Filled.CheckCircle,
+        DeviceStatus.DueSoon => Icons.Material.Filled.Schedule,
+        DeviceStatus.Overdue => Icons.Material.Filled.Error,
+        DeviceStatus.Defective => Icons.Material.Filled.Build,
+        DeviceStatus.Decommissioned => Icons.Material.Filled.Block,
+        _ => Icons.Material.Filled.HelpOutline
     };
     private static string AssignmentText(DeviceAssignmentType type) => type switch
     {

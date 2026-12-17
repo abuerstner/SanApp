@@ -298,6 +298,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
+
                 b.Property<string>("ImagePath")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)");
@@ -750,6 +757,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
+
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
 
                 b.Property<string>("ImagePath")
                     .HasMaxLength(300)

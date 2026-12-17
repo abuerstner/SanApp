@@ -58,6 +58,19 @@ public sealed class VehicleManagementTests
     }
 
     [Fact]
+    public void Vehicle_result_uses_the_uploaded_vehicle_type_image_when_no_individual_image_exists()
+    {
+        var type = VehicleType.CreateDefaultTypes().First();
+        Assert.True(type.TrySetImage([0xff, 0xd8, 0xff], "image/jpeg"));
+        var vehicle = CreateVehicle(type, "B-1000");
+
+        var result = VehicleResult.From(vehicle);
+
+        Assert.False(result.HasCustomImage);
+        Assert.Equal($"/vehicle-type-images/{type.Id.Value:D}", result.ImageUrl);
+    }
+
+    [Fact]
     public async Task Get_vehicle_image_requires_view_permission_and_returns_the_stored_image()
     {
         var type = VehicleType.CreateDefaultTypes().First();
@@ -190,6 +203,7 @@ public sealed class VehicleManagementTests
             new AssignMedicalDeviceToVehicleCommand(vehicle.Id.Value, device.Id.Value), CancellationToken.None);
         Assert.True(assigned.IsSuccess);
         Assert.Equal(DeviceAssignmentType.Vehicle, device.LocationOrAssignment.Type);
+        Assert.Equal($"{vehicle.RadioCallSign} – {vehicle.LicensePlate}", device.LocationOrAssignment.Label);
         Assert.Equal(vehicle.Id.Value.ToString("D"), device.LocationOrAssignment.Reference);
 
         var unassigned = await unassignHandler.Handle(

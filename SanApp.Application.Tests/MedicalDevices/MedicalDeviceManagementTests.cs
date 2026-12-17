@@ -57,6 +57,18 @@ public sealed class MedicalDeviceManagementTests
     }
 
     [Fact]
+    public void Medical_device_result_uses_the_uploaded_category_image_when_no_individual_image_exists()
+    {
+        var device = CreateDevice("MED-100");
+        Assert.True(device.Category.TrySetImage([0xff, 0xd8, 0xff], "image/jpeg"));
+
+        var result = MedicalDeviceResult.From(device);
+
+        Assert.False(result.HasCustomImage);
+        Assert.Equal($"/medical-device-category-images/{device.CategoryId.Value:D}", result.ImageUrl);
+    }
+
+    [Fact]
     public async Task Get_medical_device_image_requires_view_permission_and_returns_the_stored_image()
     {
         var device = CreateDevice("MED-100");
@@ -109,6 +121,38 @@ public sealed class MedicalDeviceManagementTests
         inventoryNumberGenerator.Verify(generator => generator.GenerateNextAsync(It.IsAny<CancellationToken>()), Times.Once);
         authorization.Verify(service => service.EnsurePermissionAsync(
             PermissionCatalog.MedicalDevicesManage, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Create_stores_vehicle_location_with_radio_call_sign_before_license_plate()
+    {
+        var devices = new Mock<IRepository<MedicalDevice>>();
+        devices.Setup(repository => repository.AddAsync(It.IsAny<MedicalDevice>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var vehicle = CreateVehicle();
+        var vehicles = new Mock<IRepository<Vehicle>>();
+        vehicles.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<Vehicle>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
+        var handler = new CreateMedicalDeviceCommandHandler(
+            CreateAuthorization().Object,
+            devices.Object,
+            vehicles.Object,
+            CreateCategoryRepository().Object,
+            CreateSettingsRepository().Object,
+            CreateUnitOfWork().Object,
+            CreateClock(),
+            CreateStatusSynchronizer(),
+            CreateInventoryNumberGenerator().Object);
+
+        var result = await handler.Handle(CreateCommand() with
+        {
+            AssignmentType = DeviceAssignmentType.Vehicle,
+            LocationReference = vehicle.Id.Value.ToString("D")
+        }, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal($"{vehicle.RadioCallSign} – {vehicle.LicensePlate}", result.Value!.LocationLabel);
     }
 
     [Fact]
@@ -202,7 +246,7 @@ public sealed class MedicalDeviceManagementTests
         Assert.True(result.IsSuccess);
         Assert.Equal(DeviceAssignmentType.Vehicle, device.LocationOrAssignment.Type);
         Assert.Equal(vehicle.Id.Value.ToString("D"), device.LocationOrAssignment.Reference);
-        Assert.Contains(vehicle.LicensePlate, device.LocationOrAssignment.Label);
+        Assert.Equal($"{vehicle.RadioCallSign} – {vehicle.LicensePlate}", device.LocationOrAssignment.Label);
     }
 
     [Fact]
@@ -345,7 +389,8 @@ public sealed class MedicalDeviceManagementTests
         synchronizer.Setup(service => service.SynchronizeAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult.Success());
         var handler = new GetMedicalDevicesQueryHandler(
-            authorization.Object, devices.Object, CreateUnitOfWork().Object, synchronizer.Object);
+            authorization.Object, devices.Object, new Mock<IRepository<Vehicle>>().Object,
+            CreateUnitOfWork().Object, synchronizer.Object);
 
         var result = await handler.Handle(new GetMedicalDevicesQuery(PageNumber: 2, PageSize: 1), CancellationToken.None);
 
@@ -357,6 +402,41 @@ public sealed class MedicalDeviceManagementTests
         authorization.Verify(service => service.EnsurePermissionAsync(
             PermissionCatalog.MedicalDevicesView, It.IsAny<CancellationToken>()), Times.Once);
         synchronizer.Verify(service => service.SynchronizeAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Medical_device_list_shows_vehicle_radio_call_sign_before_license_plate()
+    {
+        var vehicle = CreateVehicle();
+        var device = CreateDevice("MED-001");
+        Assert.True(DeviceLocationAssignment.TryCreate(
+            DeviceAssignmentType.Vehicle,
+            $"{vehicle.LicensePlate} – {vehicle.RadioCallSign}",
+            vehicle.Id.Value.ToString("D"),
+            out var assignment));
+        Assert.True(device.TryUpdateLocationAssignment(assignment, Today, 2));
+        var devices = new Mock<IRepository<MedicalDevice>>();
+        devices.Setup(repository => repository.CountAsync(
+                It.IsAny<Specification<MedicalDevice>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(1);
+        devices.Setup(repository => repository.ListAsync(
+                It.IsAny<Specification<MedicalDevice>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<MedicalDevice>)[device]);
+        var authorization = CreateAuthorization(PermissionCatalog.MedicalDevicesView);
+        var synchronizer = new Mock<IMedicalDeviceStatusSynchronizer>();
+        synchronizer.Setup(service => service.SynchronizeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult.Success());
+        var vehicles = new Mock<IRepository<Vehicle>>();
+        vehicles.Setup(repository => repository.FirstOrDefaultAsync(
+                It.IsAny<Specification<Vehicle>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vehicle);
+        var handler = new GetMedicalDevicesQueryHandler(
+            authorization.Object, devices.Object, vehicles.Object, CreateUnitOfWork().Object, synchronizer.Object);
+
+        var result = await handler.Handle(new GetMedicalDevicesQuery(), CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal($"{vehicle.RadioCallSign} – {vehicle.LicensePlate}", Assert.Single(result.Value!.Devices).LocationLabel);
     }
 
     [Fact]

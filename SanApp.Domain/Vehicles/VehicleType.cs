@@ -25,6 +25,10 @@ public sealed class VehicleType : AggregateRoot
 
     public string? ImagePath { get; private set; }
 
+    public byte[]? ImageData { get; private set; }
+
+    public string? ImageContentType { get; private set; }
+
     public bool IsActive { get; private set; }
 
     public static bool TryCreate(
@@ -53,6 +57,18 @@ public sealed class VehicleType : AggregateRoot
         Name = name.Trim();
         NormalizedName = Name.ToUpperInvariant();
         IsActive = isActive;
+        return true;
+    }
+
+    public bool TrySetImage(byte[]? imageData, string? contentType)
+    {
+        if (!ImageUpload.IsValid(imageData, contentType))
+        {
+            return false;
+        }
+
+        ImageData = imageData!.ToArray();
+        ImageContentType = contentType!.ToLowerInvariant();
         return true;
     }
 

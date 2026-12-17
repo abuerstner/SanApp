@@ -48,7 +48,9 @@ public sealed record VehicleResult(
         vehicle.IsDecommissioned,
         vehicle.DecommissionReason)
     {
-        VehicleImagePath = vehicle.VehicleType.ImagePath,
+        VehicleImagePath = vehicle.VehicleType.ImageData is not null
+            ? $"/vehicle-type-images/{vehicle.VehicleTypeId.Value:D}"
+            : vehicle.VehicleType.ImagePath,
         HasCustomImage = vehicle.ImageData is not null && vehicle.ImageContentType is not null
     };
 }

@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = PermissionCatalog.VehiclesConfigure)]
 @using SanApp.Application.Vehicles
+@using SanApp.Web.Services
 @inject IMediator Mediator
 
 <PageTitle>Optionen - Fahrzeugtypen</PageTitle>
@@ -20,6 +21,12 @@
                 <MudTextField T="string" Label="Bezeichnung" @bind-Value="Form!.Name" Required="true" MaxLength="100" />
                 @if (Form?.Id is not null)
                 {
+                    <label for="vehicle-type-image">Defaultbild hochladen (JPEG, PNG oder WebP; maximal 2 MB)</label>
+                    <InputFile id="vehicle-type-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
+                    @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
+                    {
+                        <img src="@imageUrl" alt="Defaultbild-Vorschau für @Form.Name" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+                    }
                     <MudSwitch T="bool" Label="Aktiv und für neue Fahrzeuge auswählbar" @bind-Value="Form.IsActive" />
                 }
                 <MudStack Row="true" Spacing="2">
@@ -73,6 +80,13 @@
     private bool IsSaving { get; set; }
     private string? Feedback { get; set; }
     private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private byte[]? _uploadedImageData;
+    private string? _uploadedImageContentType;
+    private string? ImagePreviewUrl => _uploadedImageData is not null && _uploadedImageContentType is not null
+        ? $"data:{_uploadedImageContentType};base64,{Convert.ToBase64String(_uploadedImageData)}"
+        : Form?.Id is Guid id
+            ? Types.FirstOrDefault(vehicleType => vehicleType.Id == id)?.ImagePath
+            : null;
 
     protected override async Task OnInitializedAsync()
     {
@@ -111,23 +125,35 @@
     private void Edit(VehicleTypeResult vehicleType)
     {
         Form = new VehicleTypeForm { Id = vehicleType.Id, Name = vehicleType.Name, IsActive = vehicleType.IsActive };
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
         Feedback = null;
     }
 
     private void StartNew()
     {
         Form = new VehicleTypeForm();
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
         Feedback = null;
     }
 
     private async Task SaveAsync()
     {
         if (IsSaving || Form is null) return;
+        if (Form.Id.HasValue && (_uploadedImageData is null || _uploadedImageContentType is null))
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Bitte laden Sie ein Defaultbild hoch.";
+            return;
+        }
+
         IsSaving = true;
         try
         {
             var result = Form.Id is Guid id
-                ? await Mediator.SendAsync(new UpdateVehicleTypeCommand(id, Form.Name, Form.IsActive))
+                ? await Mediator.SendAsync(new UpdateVehicleTypeCommand(
+                    id, Form.Name, Form.IsActive, _uploadedImageData, _uploadedImageContentType))
                 : await Mediator.SendAsync(new CreateVehicleTypeCommand(Form.Name));
             if (!result.IsSuccess || result.Value is null)
             {
@@ -157,7 +183,7 @@
     {
         var result = vehicleType.IsActive
             ? await Mediator.SendAsync(new DeactivateVehicleTypeCommand(vehicleType.Id))
-            : await Mediator.SendAsync(new UpdateVehicleTypeCommand(vehicleType.Id, vehicleType.Name, true));
+            : await Mediator.SendAsync(new ActivateVehicleTypeCommand(vehicleType.Id));
         if (!result.IsSuccess)
         {
             FeedbackSeverity = Severity.Error;
@@ -169,6 +195,29 @@
         await LoadAsync();
         FeedbackSeverity = Severity.Success;
         Feedback = successMessage;
+    }
+
+    private async Task ImageChangedAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            var image = await ImageUploadReader.ReadAsync(args.File);
+            _uploadedImageData = image.Data;
+            _uploadedImageContentType = image.ContentType;
+            Feedback = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            Feedback = exception.Message;
+        }
+        catch (IOException)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            Feedback = "Das Bild konnte nicht gelesen werden.";
+        }
     }
 
     public sealed class VehicleTypeForm

@@ -16,6 +16,7 @@ public sealed class VehicleTypeConfiguration : IEntityTypeConfiguration<VehicleT
         builder.Property(vehicleType => vehicleType.Name).HasMaxLength(100).IsRequired();
         builder.Property(vehicleType => vehicleType.NormalizedName).HasMaxLength(100).IsRequired();
         builder.Property(vehicleType => vehicleType.ImagePath).HasMaxLength(300);
+        builder.Property(vehicleType => vehicleType.ImageContentType).HasMaxLength(100);
         builder.Property(vehicleType => vehicleType.IsActive).IsRequired();
         builder.HasIndex(vehicleType => vehicleType.NormalizedName)
             .IsUnique()
