@@ -1,3 +1,4 @@
+using System;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Domain.Specifications;
 

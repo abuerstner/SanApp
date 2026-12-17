@@ -3,6 +3,7 @@ using Bunit;
 using BunitTestContext = Bunit.BunitContext;
 using Cortex.Mediator;
 using Cortex.Mediator.Commands;
+using Microsoft.AspNetCore.Components.Forms;
 using Cortex.Mediator.Queries;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
@@ -46,6 +47,50 @@ public sealed class MedicalDeviceCategoriesTests
     }
 
     [Fact]
+    public async Task Category_edit_requires_a_default_image_upload_before_saving()
+    {
+        var mediator = CreateMediator();
+        await using var context = CreateContext(mediator);
+        var page = context.Render<MedicalDeviceCategories>();
+
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Bearbeiten").ClickAsync();
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Speichern").ClickAsync();
+
+        Assert.Contains("Defaultbild", page.Markup);
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<MedicalDeviceCategoryResult>>>(command =>
+                command.GetType() == typeof(UpdateMedicalDeviceCategoryCommand)),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Category_edit_upload_passes_the_default_image_to_the_update_command()
+    {
+        var mediator = CreateMediator();
+        await using var context = CreateContext(mediator);
+        var page = context.Render<MedicalDeviceCategories>();
+
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Bearbeiten").ClickAsync();
+        var imageData = new byte[] { 0xff, 0xd8, 0xff };
+        var file = new Mock<IBrowserFile>();
+        file.SetupGet(browserFile => browserFile.Size).Returns(imageData.Length);
+        file.SetupGet(browserFile => browserFile.ContentType).Returns("image/jpeg");
+        file.Setup(browserFile => browserFile.OpenReadStream(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Returns(() => new MemoryStream(imageData));
+        var inputFile = page.FindComponent<InputFile>();
+        await inputFile.InvokeAsync(() => inputFile.Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([file.Object])));
+        await page.FindAll("button").Single(button => button.TextContent.Trim() == "Speichern").ClickAsync();
+
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<MedicalDeviceCategoryResult>>>(command =>
+                command is UpdateMedicalDeviceCategoryCommand update
+                && update.ImageContentType == "image/jpeg"
+                && update.ImageData!.SequenceEqual(imageData)),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task Category_can_be_deactivated_without_deleting_it()
     {
         var mediator = CreateMediator();
@@ -56,9 +101,9 @@ public sealed class MedicalDeviceCategoriesTests
 
         mediator.Verify(service => service.SendCommandAsync(
             It.Is<ICommand<OperationResult<MedicalDeviceCategoryResult>>>(command =>
-                command.GetType() == typeof(UpdateMedicalDeviceCategoryCommand)
-                && ((UpdateMedicalDeviceCategoryCommand)command).Id == CategoryId
-                && !((UpdateMedicalDeviceCategoryCommand)command).IsActive),
+                command.GetType() == typeof(SetMedicalDeviceCategoryActiveCommand)
+                && ((SetMedicalDeviceCategoryActiveCommand)command).Id == CategoryId
+                && !((SetMedicalDeviceCategoryActiveCommand)command).IsActive),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

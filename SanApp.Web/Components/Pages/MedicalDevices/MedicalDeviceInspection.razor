@@ -8,12 +8,21 @@
 @inject IAuthorizationService AuthorizationService
 @inject IServiceProvider Services
 
-<PageTitle>Geräteprüfung erfassen</PageTitle>
+@if (!IsDialog)
+{
+    <PageTitle>Geräteprüfung erfassen</PageTitle>
+}
 
-<MudPopoverProvider />
+@if (!IsDialog)
+{
+    <MudPopoverProvider />
+}
 
 <MudStack Spacing="3">
-    <MudText Typo="Typo.h4">Geräteprüfung erfassen</MudText>
+    @if (!IsDialog)
+    {
+        <MudText Typo="Typo.h4">Geräteprüfung erfassen</MudText>
+    }
     @if (Feedback is not null)
     {
         <MudAlert Severity="@(Saved ? Severity.Success : Severity.Error)">@Feedback</MudAlert>
@@ -47,7 +56,7 @@
                         <MudTextField T="string" Label="Prüfungsart und Bemerkungen" @bind-Value="Form.InspectionTypeAndNotes" Lines="3" Required="true" />
                         <MudStack Row="true" Spacing="2">
                             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsSaving">Prüfung speichern</MudButton>
-                            <MudButton Href="@(Device is null ? "/" : $"/medical-devices/{Id}")" Variant="Variant.Text">Abbrechen</MudButton>
+                            <MudButton OnClick="Cancel" Variant="Variant.Text">Abbrechen</MudButton>
                         </MudStack>
                     </MudStack>
                 </EditForm>
@@ -62,6 +71,12 @@
 
     [Parameter]
     public Guid Id { get; set; }
+
+    [Parameter]
+    public bool IsDialog { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance? MudDialog { get; set; }
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
@@ -194,6 +209,11 @@
                 return;
             }
             (Services.GetService(typeof(MedicalDeviceChangeNotifier)) as MedicalDeviceChangeNotifier)?.NotifyChanged();
+            if (IsDialog)
+            {
+                MudDialog?.Close(DialogResult.Ok(true));
+                return;
+            }
             if (canView)
             {
                 Navigation.NavigateTo($"/medical-devices/{id}");
@@ -209,6 +229,17 @@
         {
             IsSaving = false;
         }
+    }
+
+    private void Cancel()
+    {
+        if (IsDialog)
+        {
+            MudDialog?.Cancel();
+            return;
+        }
+
+        Navigation.NavigateTo(Device is null ? "/" : $"/medical-devices/{Id}");
     }
 
     public sealed class InspectionFormModel

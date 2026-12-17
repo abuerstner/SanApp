@@ -3,6 +3,7 @@ using SanApp.Application.Authorization;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
+using SanApp.Domain.Common;
 using SanApp.Domain.MedicalDevices;
 
 namespace SanApp.Application.MedicalDevices;
@@ -47,6 +48,14 @@ public sealed class UpdateMedicalDeviceCategoryCommandHandler(
                 return CreateMedicalDeviceCategoryCommandHandler.InvalidCategory();
             }
 
+            if (!ImageUpload.IsValid(command.ImageData, command.ImageContentType))
+            {
+                return OperationResult.Failure(new ResultError(
+                    "MedicalDevices.InvalidCategoryImage",
+                    "Das Defaultbild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.",
+                    ResultErrorType.Validation));
+            }
+
             var normalizedName = command.Name.Trim().ToUpperInvariant();
             if (await categories.FirstOrDefaultAsync(
                     new MedicalDeviceCategoryByNormalizedNameSpecification(normalizedName, categoryId), token)
@@ -55,7 +64,8 @@ public sealed class UpdateMedicalDeviceCategoryCommandHandler(
                 return CreateMedicalDeviceCategoryCommandHandler.DuplicateCategory();
             }
 
-            if (!category.TryUpdate(command.Name, command.IsActive))
+            if (!category.TryUpdate(command.Name, command.IsActive)
+                || !category.TrySetImage(command.ImageData, command.ImageContentType))
             {
                 return CreateMedicalDeviceCategoryCommandHandler.InvalidCategory();
             }

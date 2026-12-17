@@ -23,6 +23,27 @@
                     </details>
                 </Authorized>
             </AuthorizeView>
+            <AuthorizeView Policy="@PermissionCatalog.VehiclesConfigure">
+                <Authorized>
+                    <details class="settings-options-group">
+                        <summary class="settings-options-group-header">
+                            <MudIcon Icon="@Icons.Material.Filled.DirectionsCar" />
+                            <span>Fahrzeuge</span>
+                            <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="settings-options-chevron" />
+                        </summary>
+                        <div class="settings-options-links">
+                            <MudNavLink Href="/settings/vehicles/types" Match="NavLinkMatch.Prefix"
+                                        Icon="@Icons.Material.Filled.Category">
+                                Fahrzeugtypen
+                            </MudNavLink>
+                            <MudNavLink Href="/settings/vehicles" Match="NavLinkMatch.Prefix"
+                                        Icon="@Icons.Material.Filled.NotificationsActive">
+                                Vorwarnzeitraum
+                            </MudNavLink>
+                        </div>
+                    </details>
+                </Authorized>
+            </AuthorizeView>
         </nav>
         <section class="settings-options-content">
             @ChildContent

@@ -15,9 +15,12 @@ public sealed class MedicalDeviceCategoryConfiguration : IEntityTypeConfiguratio
             .ValueGeneratedNever();
         builder.Property(category => category.Name).HasMaxLength(100).IsRequired();
         builder.Property(category => category.NormalizedName).HasMaxLength(100).IsRequired();
+        builder.Property(category => category.ImagePath).HasMaxLength(300);
+        builder.Property(category => category.ImageContentType).HasMaxLength(100);
         builder.Property(category => category.IsActive).IsRequired();
         builder.HasIndex(category => category.NormalizedName)
             .IsUnique()
             .HasDatabaseName("IX_MedicalDeviceCategories_NormalizedName");
+        builder.HasData(MedicalDeviceCategory.CreateDefaultCategories());
     }
 }

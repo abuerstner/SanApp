@@ -15,6 +15,7 @@ using MudBlazor.Services;
 using SanApp.Application.Common.Results;
 using SanApp.Application.MedicalDevices;
 using SanApp.Application.Permissions;
+using SanApp.Application.Vehicles;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Web.Components.Pages.MedicalDevices;
 using Xunit;
@@ -25,6 +26,7 @@ public sealed class MedicalDeviceFormsTests
 {
     private static readonly Guid DeviceId = Guid.Parse("e58a68fb-56b8-4fb9-93d6-34e101790658");
     private static readonly Guid CategoryId = Guid.Parse("46afc2fd-a1d4-47b6-9a9f-bbc06d4824dc");
+    private static readonly Guid VehicleId = Guid.Parse("a2e1034f-cc99-44d0-960d-c962d7f0d7b8");
 
     [Fact]
     public async Task Create_without_view_loads_separate_defaults_and_sends_all_fields()
@@ -51,8 +53,8 @@ public sealed class MedicalDeviceFormsTests
                 ((CreateMedicalDeviceCommand)command).CategoryId == CategoryId &&
                 ((CreateMedicalDeviceCommand)command).AcquisitionOrCommissioningDate == new DateOnly(2024, 1, 2) &&
                 ((CreateMedicalDeviceCommand)command).AssignmentType == DeviceAssignmentType.Vehicle &&
-                ((CreateMedicalDeviceCommand)command).LocationLabel == "RTW" &&
-                ((CreateMedicalDeviceCommand)command).LocationReference == "123" &&
+                ((CreateMedicalDeviceCommand)command).LocationLabel == "RTW – B-1234" &&
+                ((CreateMedicalDeviceCommand)command).LocationReference == VehicleId.ToString("D") &&
                 ((CreateMedicalDeviceCommand)command).InspectionIntervalMonths == 12 &&
                 ((CreateMedicalDeviceCommand)command).NextInspectionDueDate == new DateOnly(2027, 3, 4)),
             It.IsAny<CancellationToken>()), Times.Once);
@@ -99,6 +101,69 @@ public sealed class MedicalDeviceFormsTests
     }
 
     [Fact]
+    public async Task Edit_dialog_cancel_closes_without_navigating()
+    {
+        var mediator = CreateMediator();
+        await using var context = CreateContext(mediator, PermissionCatalog.MedicalDevicesManage);
+        var provider = context.Render<MudDialogProvider>();
+        var dialogService = context.Services.GetRequiredService<IDialogService>();
+        var openTask = provider.InvokeAsync(() => dialogService.ShowAsync<MedicalDeviceEditDialog>(
+            "Gerät bearbeiten", new DialogParameters { [nameof(MedicalDeviceEditDialog.Id)] = DeviceId }));
+
+        provider.WaitForAssertion(() => Assert.Contains("Speichern", provider.Markup));
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+    }
+
+    [Fact]
+    public async Task Edit_dialog_closes_after_successful_save()
+    {
+        var mediator = CreateMediator();
+        await using var context = CreateContext(mediator, PermissionCatalog.MedicalDevicesManage);
+        var provider = context.Render<MudDialogProvider>();
+        var dialogService = context.Services.GetRequiredService<IDialogService>();
+        var openTask = provider.InvokeAsync(() => dialogService.ShowAsync<MedicalDeviceEditDialog>(
+            "Gerät bearbeiten", new DialogParameters { [nameof(MedicalDeviceEditDialog.Id)] = DeviceId }));
+        provider.WaitForAssertion(() => Assert.Contains("Speichern", provider.Markup));
+        var form = provider.FindComponent<MedicalDeviceForm>();
+        FillDevice(form.Instance.Form!);
+
+        await form.Find("form").SubmitAsync();
+        await openTask;
+
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<MedicalDeviceResult>>>(command => command is UpdateMedicalDeviceCommand),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Create_dialog_closes_after_successful_save()
+    {
+        var mediator = CreateMediator();
+        await using var context = CreateContext(mediator, PermissionCatalog.MedicalDevicesManage);
+        var provider = context.Render<MudDialogProvider>();
+        var dialogService = context.Services.GetRequiredService<IDialogService>();
+        var openTask = provider.InvokeAsync(() => dialogService.ShowAsync<MedicalDeviceCreateDialog>("Gerät erfassen"));
+        provider.WaitForAssertion(() => Assert.Contains("Wird beim Speichern automatisch", provider.Markup));
+        var form = provider.FindComponent<MedicalDeviceForm>();
+        FillDevice(form.Instance.Form!);
+
+        await form.Find("form").SubmitAsync();
+        await openTask;
+
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<MedicalDeviceResult>>>(command => command is CreateMedicalDeviceCommand),
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+    }
+
+    [Fact]
     public async Task Inspection_without_view_can_be_recorded_without_loading_device_details()
     {
         var mediator = CreateMediator();
@@ -118,6 +183,33 @@ public sealed class MedicalDeviceFormsTests
                 && ((RecordDeviceInspectionCommand)command).MedicalDeviceId == DeviceId),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Contains("Prüfung wurde gespeichert", page.Markup);
+    }
+
+    [Fact]
+    public async Task Inspection_dialog_closes_after_successful_save_without_navigating()
+    {
+        var mediator = CreateMediator();
+        await using var context = CreateContext(mediator, PermissionCatalog.MedicalDevicesInspect, PermissionCatalog.MedicalDevicesView);
+        var provider = context.Render<MudDialogProvider>();
+        var dialogService = context.Services.GetRequiredService<IDialogService>();
+        var openTask = provider.InvokeAsync(() => dialogService.ShowAsync<MedicalDeviceInspectionDialog>(
+            "Geräteprüfung erfassen", new DialogParameters { [nameof(MedicalDeviceInspectionDialog.Id)] = DeviceId }));
+        provider.WaitForAssertion(() => Assert.Contains("Prüfungsart und Bemerkungen", provider.Markup));
+        var inspection = provider.FindComponent<MedicalDeviceInspection>();
+        inspection.Instance.Form!.InspectionDate = new DateTime(2026, 2, 3);
+        inspection.Instance.Form.InspectorOrOrganization = "Prüfdienst";
+        inspection.Instance.Form.Outcome = InspectionOutcome.Passed;
+        inspection.Instance.Form.InspectionTypeAndNotes = "Sichtprüfung";
+
+        await inspection.Find("form").SubmitAsync();
+        await openTask;
+
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult>>(command => command is RecordDeviceInspectionCommand
+                && ((RecordDeviceInspectionCommand)command).MedicalDeviceId == DeviceId),
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
     }
 
     [Theory]
@@ -151,9 +243,42 @@ public sealed class MedicalDeviceFormsTests
         mediator.Verify(service => service.SendCommandAsync(
             It.Is<ICommand<OperationResult<MedicalDeviceResult>>>(command => command is UpdateMedicalDeviceCommand &&
                 ((UpdateMedicalDeviceCommand)command).Id == DeviceId && ((UpdateMedicalDeviceCommand)command).Manufacturer == "Neu" &&
-                ((UpdateMedicalDeviceCommand)command).LocationReference == "123"), It.IsAny<CancellationToken>()), Times.Once);
+                ((UpdateMedicalDeviceCommand)command).LocationReference == VehicleId.ToString("D")),
+            It.IsAny<CancellationToken>()), Times.Once);
         Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
         Assert.Contains("erfolgreich gespeichert", page.Markup);
+    }
+
+    [Fact]
+    public async Task Edit_form_uses_device_header_and_aligned_property_layout()
+    {
+        var mediator = CreateMediator();
+        await using var context = CreateContext(mediator, PermissionCatalog.MedicalDevicesManage);
+        var page = context.Render<MedicalDeviceForm>(parameters => parameters.Add(component => component.Id, DeviceId));
+
+        var header = page.Find(".medical-device-form-header");
+        var columns = header.QuerySelectorAll(".mud-grid-item");
+        Assert.Equal(2, columns.Length);
+        Assert.Contains("Kategorie", columns[0].TextContent);
+        Assert.Contains("src=\"/pictures/EKG.jpeg\"", columns[0].InnerHtml);
+        Assert.Contains("Inventarnummer", columns[1].TextContent);
+        Assert.Contains("Seriennummer", columns[1].TextContent);
+        Assert.Contains("Hersteller", columns[1].TextContent);
+        Assert.Contains("Modell", columns[1].TextContent);
+
+        var properties = page.Find(".medical-device-form-properties");
+        Assert.Contains("Anschaffungs- oder Inbetriebnahmedatum", properties.TextContent);
+        var assignmentFields = properties.QuerySelector(".medical-device-form-assignment-fields");
+        Assert.NotNull(assignmentFields);
+        Assert.Contains("Zuordnungsart", assignmentFields.TextContent);
+        Assert.Contains("Fahrzeug", assignmentFields.TextContent);
+        var inspectionFields = properties.QuerySelector(".medical-device-form-inspection-fields")
+            ?? throw new InvalidOperationException("Inspection fields should be rendered.");
+        Assert.Contains("Nächste Prüfung fällig am", inspectionFields.TextContent);
+        Assert.Contains("Prüfintervall in Monaten", inspectionFields.TextContent);
+        Assert.True(inspectionFields.InnerHtml.IndexOf("Nächste Prüfung fällig am", StringComparison.Ordinal) <
+                    inspectionFields.InnerHtml.IndexOf("Prüfintervall in Monaten", StringComparison.Ordinal));
+        Assert.Empty(properties.QuerySelectorAll("table"));
     }
 
     [Fact]
@@ -500,7 +625,11 @@ public sealed class MedicalDeviceFormsTests
         mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCategoriesResult>>(
                 It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
-                new MedicalDeviceCategoryResult(CategoryId, "Kategorie", true)])));
+                new MedicalDeviceCategoryResult(CategoryId, "Kategorie", true, "/pictures/EKG.jpeg")])));
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<IReadOnlyList<VehicleAssignmentOption>>>(
+                It.IsAny<IQuery<OperationResult<IReadOnlyList<VehicleAssignmentOption>>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<IReadOnlyList<VehicleAssignmentOption>>.Success([
+                new VehicleAssignmentOption(VehicleId, "B-1234", "RTW")]));
         mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceResult>>(
                 It.IsAny<IQuery<OperationResult<MedicalDeviceResult>>>(), It.IsAny<CancellationToken>()))
             .Returns((IQuery<OperationResult<MedicalDeviceResult>> query, CancellationToken _) =>
@@ -520,13 +649,14 @@ public sealed class MedicalDeviceFormsTests
     }
 
     private static MedicalDeviceResult Device(Guid id) => new(id, "INV-1", "SN-1", "Hersteller", "Modell", "Kategorie",
-        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "RTW", "123", 12, new DateOnly(2027, 3, 4),
+        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "RTW – B-1234", VehicleId.ToString("D"), 12, new DateOnly(2027, 3, 4),
         DeviceStatus.Operational, true, false, false, false, []);
 
     private static MedicalDeviceManagementResult ManagementDevice(Guid id) => new(id, "INV-1", "SN-1", "Hersteller", "Modell", "Kategorie",
-        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "RTW", "123", 12, new DateOnly(2027, 3, 4))
+        new DateOnly(2024, 1, 2), DeviceAssignmentType.Vehicle, "RTW – B-1234", VehicleId.ToString("D"), 12, new DateOnly(2027, 3, 4))
     {
-        CategoryId = CategoryId
+        CategoryId = CategoryId,
+        CategoryImagePath = "/pictures/EKG.jpeg"
     };
 
     private static ResultError Error(string message) => new("Test.Fehler", message, ResultErrorType.Unavailable);
@@ -539,8 +669,9 @@ public sealed class MedicalDeviceFormsTests
         form.CategoryId = CategoryId;
         form.AcquisitionOrCommissioningDate = new DateTime(2024, 1, 2);
         form.AssignmentType = DeviceAssignmentType.Vehicle;
-        form.LocationLabel = "RTW";
-        form.LocationReference = "123";
+        form.LocationLabel = "RTW – B-1234";
+        form.LocationReference = VehicleId.ToString("D");
+        form.VehicleId = VehicleId;
         form.NextInspectionDueDate = new DateTime(2027, 3, 4);
     }
 

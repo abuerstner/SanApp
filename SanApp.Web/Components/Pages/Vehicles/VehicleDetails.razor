@@ -1,0 +1,713 @@
+@page "/vehicles/{Id:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.VehiclesView)]
+@implements IDisposable
+@using SanApp.Application.Vehicles
+@using SanApp.Application.MedicalDevices
+@using SanApp.Domain.Vehicles
+@using SanApp.Domain.MedicalDevices
+@inject IMediator Mediator
+@inject IServiceProvider Services
+
+<PageTitle>Fahrzeugdetails</PageTitle>
+
+<MudPopoverProvider />
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">Fahrzeugdetails</MudText>
+    <MudButton Href="/vehicles">Zur Übersicht</MudButton>
+    @if (Feedback is not null)
+    {
+        <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (Vehicle is not null)
+    {
+        @if (!string.IsNullOrWhiteSpace(Vehicle.ImageUrl))
+        {
+            <img src="@Vehicle.ImageUrl" alt="Bild für @Vehicle.LicensePlate" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+        }
+        <MudPaper Class="pa-4">
+            <MudStack Spacing="1">
+                <MudText Typo="Typo.h5">@Vehicle.LicensePlate — @Vehicle.RadioCallSign</MudText>
+                <MudText>Status: @StatusText(Vehicle.Status)</MudText>
+                <MudText>Fahrzeugtyp: @Vehicle.VehicleType</MudText>
+                <MudText>Hersteller / Modell: @Vehicle.Manufacturer @Vehicle.Model</MudText>
+                <MudText>Baujahr / Erstzulassungsjahr: @Vehicle.YearOfManufactureOrRegistration</MudText>
+                <MudText>Kilometerstand: @Vehicle.CurrentMileage.ToString("N0", GermanCulture) km</MudText>
+                <MudText>Nächste HU / TÜV: @FormatDate(Vehicle.NextTechnicalInspectionDueDate)</MudText>
+                <MudText>Nächste Wartung: @FormatDate(Vehicle.NextMaintenanceDueDate)</MudText>
+                @if (Vehicle.IsManuallyLocked)
+                {
+                    <MudText>Manuelle Sperre: @Vehicle.ManualLockReason</MudText>
+                }
+                @if (Vehicle.IsDecommissioned)
+                {
+                    <MudText>Ausmusterungsgrund: @Vehicle.DecommissionReason</MudText>
+                }
+            </MudStack>
+        </MudPaper>
+
+        @if (Details is not null)
+        {
+            <MudTabs @bind-ActivePanelIndex="ActiveTabIndex">
+                <MudTabPanel Text="Wartung und HU">
+                    <MudStack Spacing="2" Class="pa-3">
+                        <AuthorizeView Policy="@PermissionCatalog.VehiclesMaintain">
+                            <Authorized>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenMaintenanceForm">Eintrag erfassen</MudButton>
+                            </Authorized>
+                        </AuthorizeView>
+                        @if (ShowMaintenanceForm && MaintenanceForm is not null)
+                        {
+                            <MudPaper Class="form-card pa-4">
+                                <MudStack Spacing="2">
+                                    <MudSelect T="VehicleMaintenanceType" Label="Eintragsart" Value="@MaintenanceForm.Type" ValueChanged="MaintenanceTypeChangedAsync">
+                                        <MudSelectItem T="VehicleMaintenanceType" Value="@VehicleMaintenanceType.Maintenance">Regelwartung</MudSelectItem>
+                                        <MudSelectItem T="VehicleMaintenanceType" Value="@VehicleMaintenanceType.TechnicalInspection">HU / TÜV</MudSelectItem>
+                                        <MudSelectItem T="VehicleMaintenanceType" Value="@VehicleMaintenanceType.Repair">Reparatur</MudSelectItem>
+                                    </MudSelect>
+                                    <MudDatePicker Label="Durchgeführt am" @bind-Date="MaintenanceForm.PerformedDate" Culture="@GermanCulture" Required="true" />
+                                    <MudTextField T="string" Label="Werkstatt" @bind-Value="MaintenanceForm.Workshop" Required="true" MaxLength="200" />
+                                    <MudNumericField T="int?" Label="Kilometerstand" @bind-Value="MaintenanceForm.MileageAtRecord" Required="true" />
+                                    <MudTextField T="string" Label="Ergebnis / Bemerkungen" @bind-Value="MaintenanceForm.OutcomeAndNotes" Required="true" MaxLength="2000" />
+                                    @if (MaintenanceForm.Type != VehicleMaintenanceType.Repair)
+                                    {
+                                        <MudDatePicker Label="Nächste Fälligkeit" @bind-Date="MaintenanceForm.NextDueDate" Culture="@GermanCulture" Required="true" />
+                                    }
+                                    <MudStack Row="true" Spacing="2">
+                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsExecuting" OnClick="SaveMaintenanceAsync">Eintrag speichern</MudButton>
+                                        <MudButton Disabled="@IsExecuting" OnClick="CancelMaintenanceForm">Abbrechen</MudButton>
+                                    </MudStack>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                        <MudTable T="VehicleMaintenanceResult" Items="@Details.MaintenanceRecords" Dense="true" Hover="true">
+                            <HeaderContent>
+                                <MudTh>Datum</MudTh><MudTh>Art</MudTh><MudTh>Werkstatt</MudTh>
+                                <MudTh>Kilometerstand</MudTh><MudTh>Ergebnis / Bemerkungen</MudTh><MudTh>Nächste Fälligkeit</MudTh>
+                            </HeaderContent>
+                            <RowTemplate Context="record">
+                                <MudTd DataLabel="Datum">@FormatDate(record.PerformedDate)</MudTd>
+                                <MudTd DataLabel="Art">@MaintenanceTypeText(record.Type)</MudTd>
+                                <MudTd DataLabel="Werkstatt">@record.Workshop</MudTd>
+                                <MudTd DataLabel="Kilometerstand">@record.MileageAtRecord.ToString("N0", GermanCulture) km</MudTd>
+                                <MudTd DataLabel="Ergebnis / Bemerkungen">@record.OutcomeAndNotes</MudTd>
+                                <MudTd DataLabel="Nächste Fälligkeit">@FormatDate(record.NextDueDate)</MudTd>
+                            </RowTemplate>
+                            <NoRecordsContent><MudText>Es wurden noch keine Wartungs- oder Prüfeinträge erfasst.</MudText></NoRecordsContent>
+                        </MudTable>
+                    </MudStack>
+                </MudTabPanel>
+                <MudTabPanel Text="Kilometerstände">
+                    <MudStack Spacing="2" Class="pa-3">
+                        <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
+                            <Authorized>
+                                @if (!Vehicle.IsDecommissioned)
+                                {
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenMileageForm">Kilometerstand erfassen</MudButton>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                        @if (ShowMileageForm && MileageForm is not null)
+                        {
+                            <MudPaper Class="form-card pa-4">
+                                <MudStack Spacing="2">
+                                    <MudDatePicker Label="Ablesedatum" @bind-Date="MileageForm.RecordedDate" Culture="@GermanCulture" Required="true" />
+                                    <MudNumericField T="int?" Label="Kilometerstand" @bind-Value="MileageForm.Mileage" Required="true" />
+                                    <MudStack Row="true" Spacing="2">
+                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsExecuting" OnClick="SaveMileageAsync">Kilometerstand speichern</MudButton>
+                                        <MudButton Disabled="@IsExecuting" OnClick="CancelMileageForm">Abbrechen</MudButton>
+                                    </MudStack>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                        <MudTable T="VehicleMileageResult" Items="@Details.MileageReadings" Dense="true" Hover="true">
+                            <HeaderContent><MudTh>Datum</MudTh><MudTh>Kilometerstand</MudTh></HeaderContent>
+                            <RowTemplate Context="reading">
+                                <MudTd DataLabel="Datum">@FormatDate(reading.RecordedDate)</MudTd>
+                                <MudTd DataLabel="Kilometerstand">@reading.Mileage.ToString("N0", GermanCulture) km</MudTd>
+                            </RowTemplate>
+                            <NoRecordsContent><MudText>Es wurden noch keine Kilometerstände erfasst.</MudText></NoRecordsContent>
+                        </MudTable>
+                    </MudStack>
+                </MudTabPanel>
+                <MudTabPanel Text="Verlastete Geräte">
+                    <MudStack Spacing="2" Class="pa-3">
+                        <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
+                            <Authorized>
+                                @if (!Vehicle.IsDecommissioned)
+                                {
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenDeviceAssignmentAsync">Gerät zuweisen oder umhängen</MudButton>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                        @if (ShowDeviceAssignment && !Vehicle.IsDecommissioned)
+                        {
+                            <MudPaper Class="form-card pa-4">
+                                <MudStack Spacing="2">
+                                    <MudSelect T="Guid?" Label="Medizinisches Gerät" @bind-Value="SelectedMedicalDeviceId">
+                                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">Gerät auswählen</MudSelectItem>
+                                        @foreach (var device in AssignableDevices)
+                                        {
+                                            <MudSelectItem T="Guid?" Value="@((Guid?)device.Id)">@device.InventoryNumber — @device.Model (@device.LocationLabel)</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsExecuting" OnClick="AssignDeviceAsync">Zuweisung speichern</MudButton>
+                                    <MudButton Disabled="@IsExecuting" OnClick="CancelDeviceAssignment">Abbrechen</MudButton>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                        <MudTable T="MedicalDeviceResult" Items="@Details.MedicalDevices" Dense="true" Hover="true">
+                            <HeaderContent>
+                                <MudTh>Inventarnummer</MudTh><MudTh>Bezeichnung / Modell</MudTh><MudTh>Kategorie</MudTh>
+                                <MudTh>Status / Einsatzbereitschaft</MudTh><MudTh>Aktionen</MudTh>
+                            </HeaderContent>
+                            <RowTemplate Context="device">
+                                <MudTd DataLabel="Inventarnummer">@device.InventoryNumber</MudTd>
+                                <MudTd DataLabel="Bezeichnung / Modell">@device.Model</MudTd>
+                                <MudTd DataLabel="Kategorie">@device.Category</MudTd>
+                                <MudTd DataLabel="Status / Einsatzbereitschaft">@DeviceStatusText(device)</MudTd>
+                                <MudTd DataLabel="Aktionen">
+                                    <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
+                                        <Authorized>
+                                            <MudButton Size="Size.Small" Disabled="@IsExecuting" OnClick="@(() => UnassignDeviceAsync(device.Id))">Entfernen</MudButton>
+                                        </Authorized>
+                                    </AuthorizeView>
+                                </MudTd>
+                            </RowTemplate>
+                            <NoRecordsContent><MudText>Auf diesem Fahrzeug sind keine medizinischen Geräte verlastet.</MudText></NoRecordsContent>
+                        </MudTable>
+                    </MudStack>
+                </MudTabPanel>
+            </MudTabs>
+        }
+
+        <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
+            <Authorized>
+                @if (!Vehicle.IsDecommissioned)
+                {
+                    <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                        <MudButton Href="@($"/vehicles/{Vehicle.Id}/edit")">Bearbeiten</MudButton>
+                        @if (Vehicle.IsManuallyLocked)
+                        {
+                            <MudButton Disabled="@IsExecuting" OnClick="@(() => SetAction(VehicleAction.Unlock))">Entsperren</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Disabled="@IsExecuting" OnClick="@(() => SetAction(VehicleAction.Lock))">Sperren</MudButton>
+                        }
+                        <MudButton Disabled="@IsExecuting" Color="Color.Error" OnClick="@(() => SetAction(VehicleAction.Decommission))">Ausmustern</MudButton>
+                    </MudStack>
+                }
+
+                @if (PendingAction is { } pendingAction && !Vehicle.IsDecommissioned)
+                {
+                    <MudAlert Severity="Severity.Warning">
+                        @ConfirmationText(pendingAction)
+                        @if (pendingAction is VehicleAction.Lock or VehicleAction.Decommission)
+                        {
+                            <MudTextField T="string" Label="Begründung" @bind-Value="ActionReason" Required="true" MaxLength="500" />
+                        }
+                        @if (pendingAction == VehicleAction.Decommission)
+                        {
+                            @if (Details?.MedicalDevices.Count > 0)
+                            {
+                                <MudText>Vor der Ausmusterung müssen diese Geräte umgehängt oder entfernt werden:</MudText>
+                                @foreach (var assignedDevice in Details.MedicalDevices)
+                                {
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                        <MudText>@assignedDevice.InventoryNumber — @assignedDevice.Model</MudText>
+                                        <MudButton Disabled="@IsExecuting" Size="Size.Small"
+                                                   OnClick="@(() => UnassignDeviceAsync(assignedDevice.Id))">Zuordnung entfernen</MudButton>
+                                    </MudStack>
+                                }
+                            }
+                            else
+                            {
+                                <MudText>Es sind keine Geräte mehr auf diesem Fahrzeug verlastet.</MudText>
+                            }
+                        }
+                        <MudButton Disabled="@IsExecuting" Color="Color.Error" Variant="Variant.Filled" OnClick="ConfirmAsync">Bestätigen</MudButton>
+                        <MudButton Disabled="@IsExecuting" OnClick="CancelAction">Abbrechen</MudButton>
+                    </MudAlert>
+                }
+            </Authorized>
+        </AuthorizeView>
+    }
+</MudStack>
+
+@code {
+    private static readonly CultureInfo GermanCulture = CultureInfo.GetCultureInfo("de-DE");
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [PersistentState]
+    public int? PendingActionValue { get; set; }
+
+    [PersistentState]
+    public string? ActionReason { get; set; }
+
+    [PersistentState]
+    public int ActiveTabIndex { get; set; }
+
+    [PersistentState]
+    public bool ShowMaintenanceForm { get; set; }
+
+    [PersistentState]
+    public MaintenanceFormModel? MaintenanceForm { get; set; }
+
+    [PersistentState]
+    public bool ShowMileageForm { get; set; }
+
+    [PersistentState]
+    public MileageFormModel? MileageForm { get; set; }
+
+    [PersistentState]
+    public bool ShowDeviceAssignment { get; set; }
+
+    [PersistentState]
+    public Guid? SelectedMedicalDeviceId { get; set; }
+
+    private VehicleDetailResult? Details { get; set; }
+    private VehicleResult? Vehicle => Details?.Vehicle;
+    private IReadOnlyList<MedicalDeviceResult> AssignableDevices { get; set; } = [];
+    private MedicalDeviceChangeNotifier? _medicalDeviceNotifier;
+    private bool _disposed;
+    private bool IsLoading { get; set; }
+    private bool IsExecuting { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private VehicleAction? PendingAction => PendingActionValue is { } value && Enum.IsDefined((VehicleAction)value)
+        ? (VehicleAction)value
+        : null;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    protected override void OnInitialized()
+    {
+        _medicalDeviceNotifier = Services.GetService(typeof(MedicalDeviceChangeNotifier)) as MedicalDeviceChangeNotifier;
+        if (_medicalDeviceNotifier is not null) _medicalDeviceNotifier.Changed += OnMedicalDevicesChanged;
+    }
+
+    private async Task LoadAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetVehicleByIdQuery(Id));
+            if (result.IsSuccess && result.Value is not null)
+            {
+                Details = result.Value;
+                Feedback = null;
+                if (ShowDeviceAssignment && !Vehicle!.IsDecommissioned)
+                {
+                    await LoadAssignableDevicesAsync();
+                }
+            }
+            else
+            {
+                Details = null;
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugdaten konnten nicht geladen werden.";
+            }
+        }
+        catch (Exception)
+        {
+            Details = null;
+            Feedback = "Die Fahrzeugdaten konnten nicht geladen werden.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void SetAction(VehicleAction action)
+    {
+        PendingActionValue = (int)action;
+        ActionReason = string.Empty;
+        Feedback = null;
+    }
+
+    private void CancelAction()
+    {
+        PendingActionValue = null;
+        ActionReason = null;
+    }
+
+    private void OpenMaintenanceForm()
+    {
+        if (Vehicle is null || Vehicle.IsDecommissioned) return;
+        MaintenanceForm = new MaintenanceFormModel
+        {
+            Type = VehicleMaintenanceType.Maintenance,
+            PerformedDate = DateTime.Today,
+            MileageAtRecord = Vehicle.CurrentMileage,
+            NextDueDate = DateTime.Today.AddYears(1)
+        };
+        ShowMaintenanceForm = true;
+    }
+
+    private void CancelMaintenanceForm()
+    {
+        ShowMaintenanceForm = false;
+        MaintenanceForm = null;
+    }
+
+    private Task MaintenanceTypeChangedAsync(VehicleMaintenanceType type)
+    {
+        if (MaintenanceForm is null) return Task.CompletedTask;
+        MaintenanceForm.Type = type;
+        MaintenanceForm.NextDueDate = type == VehicleMaintenanceType.Repair ? null : DateTime.Today.AddYears(1);
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveMaintenanceAsync()
+    {
+        if (Vehicle is null || MaintenanceForm is null || IsExecuting) return;
+        if (MaintenanceForm.PerformedDate is not DateTime performedDate
+            || MaintenanceForm.MileageAtRecord is not int mileage
+            || string.IsNullOrWhiteSpace(MaintenanceForm.Workshop)
+            || string.IsNullOrWhiteSpace(MaintenanceForm.OutcomeAndNotes)
+            || (MaintenanceForm.Type != VehicleMaintenanceType.Repair
+                && MaintenanceForm.NextDueDate is not DateTime))
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Bitte vervollständigen Sie Datum, Werkstatt, Kilometerstand, Ergebnis und nächste Fälligkeit.";
+            return;
+        }
+
+        DateOnly? nextDueDate = MaintenanceForm.NextDueDate is DateTime nextDate
+            ? DateOnly.FromDateTime(nextDate)
+            : null;
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new RecordVehicleMaintenanceCommand(
+                Vehicle.Id,
+                MaintenanceForm.Type,
+                DateOnly.FromDateTime(performedDate),
+                MaintenanceForm.Workshop,
+                mileage,
+                MaintenanceForm.OutcomeAndNotes,
+                nextDueDate));
+            if (!result.IsSuccess)
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            CancelMaintenanceForm();
+            await LoadAsync();
+            NotifyVehicleChanged();
+            FeedbackSeverity = Severity.Success;
+            Feedback = "Der Wartungs- oder Prüfeintrag wurde gespeichert.";
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Der Wartungs- oder Prüfeintrag konnte nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private void OpenMileageForm()
+    {
+        if (Vehicle is null || Vehicle.IsDecommissioned) return;
+        MileageForm = new MileageFormModel { RecordedDate = DateTime.Today, Mileage = Vehicle.CurrentMileage };
+        ShowMileageForm = true;
+    }
+
+    private void CancelMileageForm()
+    {
+        ShowMileageForm = false;
+        MileageForm = null;
+    }
+
+    private async Task SaveMileageAsync()
+    {
+        if (Vehicle is null || MileageForm is null || IsExecuting) return;
+        if (MileageForm.RecordedDate is not DateTime recordedDate || MileageForm.Mileage is not int mileage)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Geben Sie ein Ablesedatum und einen Kilometerstand ein.";
+            return;
+        }
+
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new RecordVehicleMileageCommand(
+                Vehicle.Id, DateOnly.FromDateTime(recordedDate), mileage));
+            if (!result.IsSuccess)
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            CancelMileageForm();
+            await LoadAsync();
+            NotifyVehicleChanged();
+            FeedbackSeverity = Severity.Success;
+            Feedback = "Der Kilometerstand wurde gespeichert.";
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Der Kilometerstand konnte nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private async Task OpenDeviceAssignmentAsync()
+    {
+        if (Vehicle is null || Vehicle.IsDecommissioned) return;
+        try
+        {
+            if (!await LoadAssignableDevicesAsync()) return;
+            ShowDeviceAssignment = true;
+            SelectedMedicalDeviceId = null;
+            Feedback = null;
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Die zuweisbaren Geräte konnten nicht geladen werden.";
+        }
+    }
+
+    private async Task<bool> LoadAssignableDevicesAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetAssignableMedicalDevicesQuery());
+        if (!result.IsSuccess || result.Value is null)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die zuweisbaren Geräte konnten nicht geladen werden.";
+            return false;
+        }
+
+        AssignableDevices = result.Value;
+        return true;
+    }
+
+    private void CancelDeviceAssignment()
+    {
+        ShowDeviceAssignment = false;
+        SelectedMedicalDeviceId = null;
+    }
+
+    private async Task AssignDeviceAsync()
+    {
+        if (Vehicle is null || SelectedMedicalDeviceId is not Guid medicalDeviceId || IsExecuting) return;
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new AssignMedicalDeviceToVehicleCommand(Vehicle.Id, medicalDeviceId));
+            if (!result.IsSuccess)
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            CancelDeviceAssignment();
+            await LoadAsync();
+            NotifyVehicleChanged();
+            FeedbackSeverity = Severity.Success;
+            Feedback = "Das Gerät wurde diesem Fahrzeug zugeordnet.";
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Das Gerät konnte nicht zugeordnet werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private async Task UnassignDeviceAsync(Guid medicalDeviceId)
+    {
+        if (Vehicle is null || IsExecuting) return;
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new UnassignMedicalDeviceFromVehicleCommand(Vehicle.Id, medicalDeviceId));
+            if (!result.IsSuccess)
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            await LoadAsync();
+            NotifyVehicleChanged();
+            FeedbackSeverity = Severity.Success;
+            Feedback = "Die Gerätezuordnung wurde entfernt.";
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Die Gerätezuordnung konnte nicht entfernt werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (Vehicle is null || PendingAction is not { } action || IsExecuting) return;
+        if ((action is VehicleAction.Lock or VehicleAction.Decommission) && string.IsNullOrWhiteSpace(ActionReason))
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Geben Sie eine Begründung ein.";
+            return;
+        }
+
+        IsExecuting = true;
+        Feedback = null;
+        try
+        {
+            OperationResult<VehicleResult> operation = action switch
+            {
+                VehicleAction.Lock => await Mediator.SendAsync(new LockVehicleCommand(Vehicle.Id, ActionReason ?? string.Empty)),
+                VehicleAction.Unlock => await Mediator.SendAsync(new UnlockVehicleCommand(Vehicle.Id)),
+                VehicleAction.Decommission => await Mediator.SendAsync(new DecommissionVehicleCommand(Vehicle.Id, ActionReason ?? string.Empty)),
+                _ => OperationResult<VehicleResult>.Failure(new ResultError(
+                    "Vehicles.InvalidAction", "Die Aktion ist ungültig.", ResultErrorType.Validation))
+            };
+            if (!operation.IsSuccess)
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = string.Join(" ", operation.Errors.Select(error => error.Message));
+                return;
+            }
+
+            var successMessage = action switch
+            {
+                VehicleAction.Lock => "Das Fahrzeug wurde gesperrt.",
+                VehicleAction.Unlock => "Die manuelle Sperre wurde aufgehoben.",
+                VehicleAction.Decommission => "Das Fahrzeug wurde ausgemustert.",
+                _ => "Die Änderung wurde gespeichert."
+            };
+            CancelAction();
+            await LoadAsync();
+            NotifyVehicleChanged();
+            if (Feedback is null)
+            {
+                FeedbackSeverity = Severity.Success;
+                Feedback = successMessage;
+            }
+            else
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = $"{successMessage} {Feedback}";
+            }
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Die Fahrzeugaktion konnte nicht ausgeführt werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private static string ConfirmationText(VehicleAction action) => action switch
+    {
+        VehicleAction.Lock => "Soll das Fahrzeug manuell gesperrt werden?",
+        VehicleAction.Unlock => "Soll die manuelle Sperre aufgehoben werden?",
+        VehicleAction.Decommission => "Soll das Fahrzeug dauerhaft ausgemustert werden?",
+        _ => "Soll die Aktion ausgeführt werden?"
+    };
+
+    private void NotifyVehicleChanged() =>
+        (Services.GetService(typeof(VehicleChangeNotifier)) as VehicleChangeNotifier)?.NotifyChanged();
+
+    private void OnMedicalDevicesChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_disposed) return;
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private static string FormatDate(DateOnly? date) => date?.ToString("dd.MM.yyyy", GermanCulture) ?? "Nicht festgelegt";
+
+    private static string FormatDate(DateOnly date) => date.ToString("dd.MM.yyyy", GermanCulture);
+
+    private static string MaintenanceTypeText(VehicleMaintenanceType type) => type switch
+    {
+        VehicleMaintenanceType.Maintenance => "Regelwartung",
+        VehicleMaintenanceType.TechnicalInspection => "HU / TÜV",
+        VehicleMaintenanceType.Repair => "Reparatur",
+        _ => type.ToString()
+    };
+
+    private static string DeviceStatusText(MedicalDeviceResult device) => device.IsManuallyLocked
+        ? "Manuell gesperrt"
+        : device.IsOperational
+            ? "Einsatzbereit"
+            : device.Status switch
+            {
+                DeviceStatus.DueSoon => "Prüfung bald fällig",
+                DeviceStatus.Overdue => "Prüfung überfällig",
+                DeviceStatus.Defective => "Defekt / gesperrt",
+                DeviceStatus.Decommissioned => "Ausgemustert",
+                _ => "Nicht einsatzbereit"
+            };
+
+    private static string StatusText(VehicleStatus status) => status switch
+    {
+        VehicleStatus.Operational => "Einsatzbereit",
+        VehicleStatus.ConditionallyOperational => "Bedingt einsatzbereit",
+        VehicleStatus.Locked => "In Werkstatt / Gesperrt",
+        VehicleStatus.Decommissioned => "Ausgemustert",
+        _ => status.ToString()
+    };
+
+    private enum VehicleAction
+    {
+        Lock,
+        Unlock,
+        Decommission
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_medicalDeviceNotifier is not null) _medicalDeviceNotifier.Changed -= OnMedicalDevicesChanged;
+    }
+
+    public sealed class MaintenanceFormModel
+    {
+        public VehicleMaintenanceType Type { get; set; }
+        public DateTime? PerformedDate { get; set; }
+        public string Workshop { get; set; } = string.Empty;
+        public int? MileageAtRecord { get; set; }
+        public string OutcomeAndNotes { get; set; } = string.Empty;
+        public DateTime? NextDueDate { get; set; }
+    }
+
+    public sealed class MileageFormModel
+    {
+        public DateTime? RecordedDate { get; set; }
+        public int? Mileage { get; set; }
+    }
+}

@@ -3,13 +3,17 @@ using SanApp.Application.Authorization;
 using SanApp.Application.Common.Persistence;
 using SanApp.Application.Common.Results;
 using SanApp.Application.Permissions;
+using SanApp.Application.Vehicles;
+using SanApp.Domain.Common;
 using SanApp.Domain.MedicalDevices;
+using SanApp.Domain.Vehicles;
 
 namespace SanApp.Application.MedicalDevices;
 
 public sealed class CreateMedicalDeviceCommandHandler(
     ICurrentUserAuthorization authorization,
     IRepository<MedicalDevice> devices,
+    IRepository<Vehicle> vehicles,
     IRepository<MedicalDeviceCategory> categories,
     IRepository<MedicalDeviceSettings> settingsRepository,
     IUnitOfWork unitOfWork,
@@ -30,6 +34,11 @@ public sealed class CreateMedicalDeviceCommandHandler(
             if (!permission.IsSuccess)
             {
                 return permission;
+            }
+
+            if (!ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType))
+            {
+                return InvalidDevice("Das Bild muss ein gültiges JPEG-, PNG- oder WebP-Bild mit höchstens 2 MB sein.");
             }
 
             var synchronization = await statusSynchronizer.SynchronizeAsync(token).ConfigureAwait(false);
@@ -59,6 +68,26 @@ public sealed class CreateMedicalDeviceCommandHandler(
                 return InvalidDevice("Wählen Sie eine aktive Gerätekategorie aus.");
             }
 
+            var locationLabel = command.LocationLabel;
+            var locationReference = command.LocationReference;
+            if (command.AssignmentType == DeviceAssignmentType.Vehicle)
+            {
+                if (!Guid.TryParse(command.LocationReference, out var assignedVehicleId) || assignedVehicleId == Guid.Empty)
+                {
+                    return InvalidDevice("Wählen Sie ein aktives Fahrzeug aus.");
+                }
+
+                var assignedVehicle = await vehicles.FirstOrDefaultAsync(
+                    new VehicleByIdSpecification(new VehicleId(assignedVehicleId)), token).ConfigureAwait(false);
+                if (assignedVehicle is null || assignedVehicle.IsDecommissioned)
+                {
+                    return InvalidDevice("Wählen Sie ein aktives Fahrzeug aus.");
+                }
+
+                locationLabel = $"{assignedVehicle.RadioCallSign} – {assignedVehicle.LicensePlate}";
+                locationReference = assignedVehicle.Id.Value.ToString("D");
+            }
+
             var generatedInventoryNumber = await inventoryNumberGenerator.GenerateNextAsync(token).ConfigureAwait(false);
             if (!InventoryNumber.TryCreate(generatedInventoryNumber, out var inventoryNumber) || inventoryNumber is null)
             {
@@ -71,8 +100,8 @@ public sealed class CreateMedicalDeviceCommandHandler(
             if (command.InspectionIntervalMonths <= 0
                 || !DeviceLocationAssignment.TryCreate(
                     command.AssignmentType,
-                    command.LocationLabel,
-                    command.LocationReference,
+                    locationLabel,
+                    locationReference,
                     out var assignment)
                 || assignment is null
                 || !MedicalDevice.TryCreate(
@@ -92,6 +121,11 @@ public sealed class CreateMedicalDeviceCommandHandler(
                 || device is null)
             {
                 return InvalidDevice("Die Gerätedaten sind ungültig.");
+            }
+
+            if (command.ImageData is not null && !device.TrySetImage(command.ImageData, command.ImageContentType))
+            {
+                return InvalidDevice("Das Bild konnte nicht übernommen werden.");
             }
 
             await devices.AddAsync(device, token).ConfigureAwait(false);

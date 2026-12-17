@@ -5,16 +5,18 @@
 @using SanApp.Domain.MedicalDevices
 @implements IDisposable
 @inject IMediator Mediator
+@inject IDialogService DialogService
 
 <PageTitle>Medizinprodukte</PageTitle>
 
+<MudDialogProvider />
 <MudPopoverProvider />
 
 <MudStack Spacing="3">
     <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="page-title-row">
         <MudText Typo="Typo.h4">Medizinprodukte</MudText>
         <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
-            <Authorized><MudButton Href="/medical-devices/create" Variant="Variant.Filled" Color="Color.Primary">Gerät erstellen</MudButton></Authorized>
+            <Authorized><MudButton OnClick="OpenCreateDialogAsync" Variant="Variant.Filled" Color="Color.Primary">Gerät erstellen</MudButton></Authorized>
         </AuthorizeView>
     </MudStack>
 
@@ -55,24 +57,33 @@
     {
         <MudTable T="MedicalDeviceResult" Items="Devices" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
             <HeaderContent>
-                <MudTh>Inventarnummer</MudTh><MudTh>Gerät</MudTh><MudTh>Kategorie</MudTh>
+                <MudTh>Bild</MudTh><MudTh>Inventarnummer</MudTh><MudTh>Gerät</MudTh><MudTh>Kategorie</MudTh>
                 <MudTh>Standort / Zuordnung</MudTh><MudTh>Status</MudTh><MudTh>Prüfung fällig am</MudTh><MudTh>Aktionen</MudTh>
             </HeaderContent>
             <RowTemplate Context="device">
-                <MudTd DataLabel="Inventarnummer">@device.InventoryNumber</MudTd>
-                <MudTd DataLabel="Gerät">@device.Manufacturer @device.Model</MudTd>
+                <MudTd DataLabel="Bild">
+                    @if (!string.IsNullOrWhiteSpace(device.ImageUrl))
+                    {
+                        <MudLink OnClick="@(() => OpenDetailsDialogAsync(device.Id))"><img src="@device.ImageUrl" alt="Bild für @device.InventoryNumber" width="56" height="56" style="object-fit:cover;border-radius:4px" /></MudLink>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Inventarnummer"><MudLink OnClick="@(() => OpenDetailsDialogAsync(device.Id))">@device.InventoryNumber</MudLink></MudTd>
+                <MudTd DataLabel="Gerät"><MudLink OnClick="@(() => OpenDetailsDialogAsync(device.Id))">@device.Manufacturer @device.Model</MudLink></MudTd>
                 <MudTd DataLabel="Kategorie">@device.Category</MudTd>
                 <MudTd DataLabel="Standort / Zuordnung">@device.LocationLabel</MudTd>
-                <MudTd DataLabel="Status">@StatusText(device.Status)@(!device.IsOperational && !device.IsDecommissioned ? " / Gesperrt" : "")</MudTd>
+                <MudTd DataLabel="Status">
+                    <MudTooltip Text="@StatusLabel(device)">
+                        <MudIcon Icon="@StatusIcon(device.Status)" Color="@StatusColor(device.Status)" aria-label="@StatusLabel(device)" />
+                    </MudTooltip>
+                </MudTd>
                 <MudTd DataLabel="Prüfung fällig am">@FormatDate(device.NextInspectionDueDate)</MudTd>
                 <MudTd DataLabel="Aktionen">
                     <MudStack Row="true" Spacing="1" Class="table-actions">
-                        <MudButton Href="@($"/medical-devices/{device.Id}")" Size="Size.Small">Details</MudButton>
                         <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
                             <Authorized>
                                 @if (!device.IsDecommissioned)
                                 {
-                                    <MudButton Href="@($"/medical-devices/{device.Id}/edit")" Size="Size.Small">Bearbeiten</MudButton>
+                                    <MudIconButton OnClick="@(() => OpenEditDialogAsync(device.Id))" Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Bearbeiten" aria-label="Bearbeiten" />
                                 }
                             </Authorized>
                         </AuthorizeView>
@@ -80,7 +91,7 @@
                             <Authorized>
                                 @if (!device.IsDecommissioned)
                                 {
-                                    <MudButton Href="@($"/medical-devices/{device.Id}/inspect")" Size="Size.Small">Prüfen</MudButton>
+                                    <MudIconButton OnClick="@(() => OpenInspectionDialogAsync(device.Id))" Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" title="Prüfen" aria-label="Prüfen" />
                                 }
                             </Authorized>
                         </AuthorizeView>
@@ -199,6 +210,60 @@
     private Task DirectionChangedAsync(bool value) { Descending = value; return FilterChangedAsync(); }
     private Task PreviousPageAsync() { if (PageNumber > 1) PageNumber--; return LoadAsync(); }
     private Task NextPageAsync() { if (PageNumber < TotalPages) PageNumber++; return LoadAsync(); }
+
+    private async Task OpenDetailsDialogAsync(Guid deviceId)
+    {
+        var dialog = await DialogService.ShowAsync<MedicalDeviceDetailsDialog>(
+            "Medizinprodukt",
+            new DialogParameters { [nameof(MedicalDeviceDetailsDialog.Id)] = deviceId },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: true })
+        {
+            await OpenEditDialogAsync(deviceId);
+            return;
+        }
+        await LoadAsync();
+    }
+
+    private async Task OpenCreateDialogAsync()
+    {
+        var dialog = await DialogService.ShowAsync<MedicalDeviceCreateDialog>(
+            "Gerät erfassen",
+            options: new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenEditDialogAsync(Guid deviceId)
+    {
+        var dialog = await DialogService.ShowAsync<MedicalDeviceEditDialog>(
+            "Gerät bearbeiten",
+            new DialogParameters { [nameof(MedicalDeviceEditDialog.Id)] = deviceId },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenInspectionDialogAsync(Guid deviceId)
+    {
+        var dialog = await DialogService.ShowAsync<MedicalDeviceInspectionDialog>(
+            "Geräteprüfung erfassen",
+            new DialogParameters { [nameof(MedicalDeviceInspectionDialog.Id)] = deviceId },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
     private static string FormatDate(DateOnly date) => date.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"));
     private static string StatusText(DeviceStatus status) => status switch
     {
@@ -208,6 +273,25 @@
         DeviceStatus.Defective => "Defekt",
         DeviceStatus.Decommissioned => "Ausgemustert",
         _ => "Unbekannt"
+    };
+    private static string StatusLabel(MedicalDeviceResult device) =>
+        $"{StatusText(device.Status)}{(!device.IsOperational && !device.IsDecommissioned ? " / Gesperrt" : string.Empty)}";
+    private static string StatusIcon(DeviceStatus status) => status switch
+    {
+        DeviceStatus.Operational => Icons.Material.Filled.CheckCircle,
+        DeviceStatus.DueSoon => Icons.Material.Filled.Schedule,
+        DeviceStatus.Overdue => Icons.Material.Filled.Error,
+        DeviceStatus.Defective => Icons.Material.Filled.Build,
+        DeviceStatus.Decommissioned => Icons.Material.Filled.Block,
+        _ => Icons.Material.Filled.HelpOutline
+    };
+    private static Color StatusColor(DeviceStatus status) => status switch
+    {
+        DeviceStatus.Operational => Color.Success,
+        DeviceStatus.DueSoon => Color.Warning,
+        DeviceStatus.Overdue or DeviceStatus.Defective => Color.Error,
+        DeviceStatus.Decommissioned => Color.Default,
+        _ => Color.Default
     };
 
     public void Dispose()

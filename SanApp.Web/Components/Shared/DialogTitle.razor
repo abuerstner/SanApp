@@ -1,0 +1,11 @@
+<MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="flex-grow-1">
+    <MudText Typo="Typo.h6">@Title</MudText>
+    <MudIconButton Icon="@Icons.Material.Filled.Close" aria-label="Schließen" OnClick="Close" />
+</MudStack>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public IMudDialogInstance DialogInstance { get; set; } = default!;
+
+    private void Close() => DialogInstance.Close();
+}

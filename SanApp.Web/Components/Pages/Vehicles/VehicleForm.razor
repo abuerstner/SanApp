@@ -1,0 +1,350 @@
+@page "/vehicles/create"
+@page "/vehicles/{Id:guid}/edit"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.VehiclesManage)]
+@using SanApp.Application.Vehicles
+@using System.ComponentModel.DataAnnotations
+@using SanApp.Web.Services
+@inject IMediator Mediator
+@inject IServiceProvider Services
+
+<PageTitle>@(Id.HasValue ? "Fahrzeug bearbeiten" : "Fahrzeug erfassen")</PageTitle>
+
+<MudPopoverProvider />
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">@(Id.HasValue ? "Fahrzeug bearbeiten" : "Fahrzeug erfassen")</MudText>
+    @if (Feedback is not null)
+    {
+        <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
+    }
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (IsReady && Form is not null && !Saved)
+    {
+        <MudPaper Class="form-card pa-4">
+            <EditForm Model="Form" OnValidSubmit="SaveAsync" FormName="vehicle-form">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                <MudStack Spacing="2">
+                    <MudTextField T="string" Label="Kennzeichen" @bind-Value="Form.LicensePlate" Required="true" MaxLength="30" />
+                    <MudTextField T="string" Label="Funkrufname" @bind-Value="Form.RadioCallSign" Required="true" MaxLength="100" />
+                    <MudSelect T="Guid?" Label="Fahrzeugtyp" @bind-Value="Form.VehicleTypeId" Required="true">
+                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">Fahrzeugtyp auswählen</MudSelectItem>
+                        @foreach (var type in VehicleTypes)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)type.Id)">@type.Name@(type.IsActive ? string.Empty : " (inaktiv, bestehend)")</MudSelectItem>
+                        }
+                    </MudSelect>
+                    <label for="vehicle-image">Fahrzeugbild (JPEG, PNG oder WebP; maximal 2 MB)</label>
+                    <InputFile id="vehicle-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
+                    @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
+                    {
+                        <img src="@imageUrl" alt="Fahrzeugbild-Vorschau" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+                    }
+                    @if (Form.HasCustomImage || _uploadedImageData is not null)
+                    {
+                        <MudButton Variant="Variant.Text" OnClick="RemoveUploadedImage">Individuelles Bild entfernen</MudButton>
+                    }
+                    <MudTextField T="string" Label="Hersteller" @bind-Value="Form.Manufacturer" Required="true" MaxLength="150" />
+                    <MudTextField T="string" Label="Modell" @bind-Value="Form.Model" Required="true" MaxLength="150" />
+                    <MudNumericField T="int?" Label="Baujahr / Erstzulassungsjahr" @bind-Value="Form.YearOfManufactureOrRegistration" Required="true" />
+                    @if (Id is null)
+                    {
+                        <MudNumericField T="int?" Label="Aktueller Kilometerstand" @bind-Value="Form.CurrentMileage" Required="true" />
+                    }
+                    else
+                    {
+                        <MudTextField T="string" Label="Aktueller Kilometerstand" Value="@Form.CurrentMileage?.ToString("N0", GermanCulture)" ReadOnly="true" />
+                        <MudText>Der Kilometerstand wird über die Kilometerstandsaktion im Fahrzeugdetail gepflegt.</MudText>
+                    }
+                    <MudDatePicker Label="Nächste HU / TÜV fällig am" @bind-Date="Form.NextTechnicalInspectionDueDate" Culture="@GermanCulture" Required="true" />
+                    <MudDatePicker Label="Nächste Wartung fällig am (optional)" @bind-Date="Form.NextMaintenanceDueDate" Culture="@GermanCulture" />
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsSaving">Speichern</MudButton>
+                        <MudButton Href="@(Id.HasValue ? $"/vehicles/{Id}" : "/vehicles")" Variant="Variant.Text">Abbrechen</MudButton>
+                    </MudStack>
+                </MudStack>
+            </EditForm>
+        </MudPaper>
+    }
+    else if (Saved && Form is not null)
+    {
+        <MudAlert Severity="Severity.Success">Das Fahrzeug wurde erfolgreich gespeichert.</MudAlert>
+        <MudButton Href="@($"/vehicles/{Form.Id}")" Variant="Variant.Filled" Color="Color.Primary">Fahrzeug ansehen</MudButton>
+        <MudButton Href="/vehicles" Variant="Variant.Text">Zur Übersicht</MudButton>
+    }
+</MudStack>
+
+@code {
+    private static readonly CultureInfo GermanCulture = CultureInfo.GetCultureInfo("de-DE");
+    private int _loadVersion;
+    private Guid? _loadedId;
+    private bool _hasLoaded;
+    private byte[]? _uploadedImageData;
+    private string? _uploadedImageContentType;
+    private bool _removeImage;
+
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    [PersistentState]
+    public VehicleFormModel? Form { get; set; }
+
+    private IReadOnlyList<VehicleTypeResult> VehicleTypes { get; set; } = [];
+    private bool IsLoading { get; set; }
+    private bool IsReady { get; set; }
+    private bool IsSaving { get; set; }
+    private bool Saved { get; set; }
+    private string? Feedback { get; set; }
+    private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private string? ImagePreviewUrl => _uploadedImageData is not null && _uploadedImageContentType is not null
+        ? $"data:{_uploadedImageContentType};base64,{Convert.ToBase64String(_uploadedImageData)}"
+        : Form is null
+            ? null
+            : Form.HasCustomImage && !_removeImage
+                ? Form.ImageUrl
+                : VehicleTypes.FirstOrDefault(type => type.Id == Form.VehicleTypeId)?.ImagePath ?? Form.VehicleImagePath;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var version = ++_loadVersion;
+        var id = Id;
+        if (_loadedId != id)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            _removeImage = false;
+        }
+        IsLoading = true;
+        IsReady = false;
+        Feedback = null;
+        FeedbackSeverity = Severity.Error;
+        Saved = false;
+
+        try
+        {
+            var typesResult = await Mediator.QueryAsync(new GetVehicleTypesQuery());
+            if (version != _loadVersion) return;
+            if (typesResult.IsSuccess && typesResult.Value is not null)
+            {
+                VehicleTypes = typesResult.Value;
+            }
+            else
+            {
+                VehicleTypes = [];
+                Feedback = typesResult.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugtypen konnten nicht geladen werden.";
+            }
+        }
+        catch (Exception)
+        {
+            if (version != _loadVersion) return;
+            VehicleTypes = [];
+            Feedback = "Die Fahrzeugtypen konnten nicht geladen werden.";
+        }
+
+        if (id is null)
+        {
+            if (Form?.Id is not null || Form is null)
+            {
+                Form = new VehicleFormModel();
+            }
+
+            Form.NextTechnicalInspectionDueDate ??= DateTime.Today.AddYears(1);
+            Form.YearOfManufactureOrRegistration ??= DateTime.Today.Year;
+            _loadedId = null;
+            _hasLoaded = true;
+            IsReady = true;
+            IsLoading = false;
+            return;
+        }
+
+        if (_hasLoaded && _loadedId == id && Form?.Id == id)
+        {
+            IsReady = true;
+            IsLoading = false;
+            return;
+        }
+
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetVehicleForManagementQuery(id.Value));
+            if (version != _loadVersion) return;
+            if (!result.IsSuccess || result.Value is null)
+            {
+                Form = null;
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugdaten konnten nicht geladen werden.";
+                return;
+            }
+
+            var vehicle = result.Value;
+            Form = new VehicleFormModel
+            {
+                Id = vehicle.Id,
+                LicensePlate = vehicle.LicensePlate,
+                RadioCallSign = vehicle.RadioCallSign,
+                VehicleTypeId = vehicle.VehicleTypeId,
+                Manufacturer = vehicle.Manufacturer,
+                Model = vehicle.Model,
+                YearOfManufactureOrRegistration = vehicle.YearOfManufactureOrRegistration,
+                CurrentMileage = vehicle.CurrentMileage,
+                NextTechnicalInspectionDueDate = vehicle.NextTechnicalInspectionDueDate.ToDateTime(TimeOnly.MinValue),
+                NextMaintenanceDueDate = vehicle.NextMaintenanceDueDate?.ToDateTime(TimeOnly.MinValue),
+                ImageUrl = vehicle.ImageUrl,
+                VehicleImagePath = vehicle.VehicleImagePath,
+                HasCustomImage = vehicle.HasCustomImage
+            };
+            if (VehicleTypes.All(type => type.Id != vehicle.VehicleTypeId))
+            {
+                VehicleTypes = VehicleTypes.Append(new VehicleTypeResult(vehicle.VehicleTypeId, vehicle.VehicleType, false)).ToArray();
+            }
+
+            _loadedId = id;
+            _hasLoaded = true;
+            IsReady = true;
+        }
+        catch (Exception)
+        {
+            if (version != _loadVersion) return;
+            Form = null;
+            Feedback = "Die Fahrzeugdaten konnten nicht geladen werden.";
+        }
+        finally
+        {
+            if (version == _loadVersion) IsLoading = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsSaving || Form is null || Form.VehicleTypeId is not Guid vehicleTypeId
+            || Form.YearOfManufactureOrRegistration is not int year
+            || Form.NextTechnicalInspectionDueDate is not DateTime nextInspectionDate)
+        {
+            return;
+        }
+
+        IsSaving = true;
+        Feedback = null;
+        try
+        {
+            DateOnly? nextMaintenanceDate = Form.NextMaintenanceDueDate is DateTime maintenanceDate
+                ? DateOnly.FromDateTime(maintenanceDate)
+                : null;
+            var result = Form.Id is Guid id
+                ? await Mediator.SendAsync(new UpdateVehicleCommand(
+                    id,
+                    Form.LicensePlate,
+                    Form.RadioCallSign,
+                    vehicleTypeId,
+                    Form.Manufacturer,
+                    Form.Model,
+                    year,
+                    DateOnly.FromDateTime(nextInspectionDate),
+                    nextMaintenanceDate,
+                    _uploadedImageData,
+                    _uploadedImageContentType,
+                    _removeImage))
+                : await Mediator.SendAsync(new CreateVehicleCommand(
+                    Form.LicensePlate,
+                    Form.RadioCallSign,
+                    vehicleTypeId,
+                    Form.Manufacturer,
+                    Form.Model,
+                    year,
+                    Form.CurrentMileage ?? 0,
+                    DateOnly.FromDateTime(nextInspectionDate),
+                    nextMaintenanceDate,
+                    _uploadedImageData,
+                    _uploadedImageContentType));
+            if (!result.IsSuccess || result.Value is null)
+            {
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            Form.Id = result.Value.Id;
+            (Services.GetService(typeof(VehicleChangeNotifier)) as VehicleChangeNotifier)?.NotifyChanged();
+            Saved = true;
+        }
+        catch (Exception)
+        {
+            Feedback = "Das Fahrzeug konnte nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private async Task ImageChangedAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            var image = await ImageUploadReader.ReadAsync(args.File);
+            _uploadedImageData = image.Data;
+            _uploadedImageContentType = image.ContentType;
+            _removeImage = false;
+            Feedback = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            Feedback = exception.Message;
+        }
+        catch (IOException)
+        {
+            Feedback = "Das Bild konnte nicht gelesen werden.";
+        }
+    }
+
+    private void RemoveUploadedImage()
+    {
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
+        _removeImage = Form?.HasCustomImage == true;
+    }
+
+    public sealed class VehicleFormModel
+    {
+        public Guid? Id { get; set; }
+
+        [Required(ErrorMessage = "Geben Sie ein Kennzeichen ein.")]
+        [StringLength(30)]
+        public string LicensePlate { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Geben Sie einen Funkrufnamen ein.")]
+        [StringLength(100)]
+        public string RadioCallSign { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Wählen Sie einen Fahrzeugtyp aus.")]
+        public Guid? VehicleTypeId { get; set; }
+
+        [Required(ErrorMessage = "Geben Sie einen Hersteller ein.")]
+        [StringLength(150)]
+        public string Manufacturer { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Geben Sie ein Modell ein.")]
+        [StringLength(150)]
+        public string Model { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Geben Sie ein Baujahr oder Erstzulassungsjahr ein.")]
+        [Range(1886, 9999, ErrorMessage = "Das Baujahr oder Erstzulassungsjahr ist ungültig.")]
+        public int? YearOfManufactureOrRegistration { get; set; }
+
+        [Range(0, int.MaxValue, ErrorMessage = "Der Kilometerstand darf nicht negativ sein.")]
+        public int? CurrentMileage { get; set; } = 0;
+
+        [Required(ErrorMessage = "Geben Sie die nächste HU-/TÜV-Frist ein.")]
+        public DateTime? NextTechnicalInspectionDueDate { get; set; }
+
+        public DateTime? NextMaintenanceDueDate { get; set; }
+
+        public string? ImageUrl { get; set; }
+
+        public string? VehicleImagePath { get; set; }
+
+        public bool HasCustomImage { get; set; }
+    }
+}

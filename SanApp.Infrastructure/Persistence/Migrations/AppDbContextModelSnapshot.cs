@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215113500_AddMedicalDeviceInventoryNumberSequence";
+    public override string LastMigrationId => "20261216111934_AddVehicleAndDeviceImages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -210,6 +210,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("CategoryId");
 
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
+
                 b.Property<int>("InspectionInterval")
                     .HasColumnType("integer")
                     .HasColumnName("InspectionIntervalMonths");
@@ -291,6 +298,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
+
+                b.Property<string>("ImagePath")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
@@ -311,6 +329,40 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("IX_MedicalDeviceCategories_NormalizedName");
 
                 b.ToTable("MedicalDeviceCategories");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000101"),
+                        ImagePath = "/pictures/Absaugpumpe.jpeg",
+                        IsActive = true,
+                        Name = "Absaugpumpe",
+                        NormalizedName = "ABSAUGPUMPE"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000102"),
+                        ImagePath = "/pictures/Beatmungsgerät.jpeg",
+                        IsActive = true,
+                        Name = "Beatmungsgerät",
+                        NormalizedName = "BEATMUNGSGERÄT"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000103"),
+                        ImagePath = "/pictures/EKG.jpeg",
+                        IsActive = true,
+                        Name = "EKG/Defi",
+                        NormalizedName = "EKG/DEFI"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000104"),
+                        ImagePath = "/pictures/Pulsoxy.jpeg",
+                        IsActive = true,
+                        Name = "Pulsoxi",
+                        NormalizedName = "PULSOXI"
+                    });
             });
 
         modelBuilder.Entity("SanApp.Domain.MedicalDevices.MedicalDeviceSettings", b =>
@@ -519,6 +571,265 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UserInvitations", t =>
                     {
                         t.HasCheckConstraint("CK_UserInvitations_Generation_Positive", "\"Generation\" > 0");
+                    });
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.Vehicle", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("CurrentMileage")
+                    .HasColumnType("integer");
+
+                b.Property<string>("DecommissionReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
+
+                b.Property<bool>("IsDecommissioned")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("IsManuallyLocked")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("LicensePlate")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<string>("ManualLockReason")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<string>("Manufacturer")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<string>("Model")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<DateOnly?>("NextMaintenanceDueDate")
+                    .HasColumnType("date");
+
+                b.Property<DateOnly>("NextTechnicalInspectionDueDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("NormalizedLicensePlate")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<string>("RadioCallSign")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<Guid>("VehicleTypeId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("YearOfManufactureOrRegistration")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NormalizedLicensePlate")
+                    .IsUnique()
+                    .HasDatabaseName("IX_Vehicles_NormalizedLicensePlate");
+
+                b.HasIndex("VehicleTypeId");
+
+                b.ToTable("Vehicles", t =>
+                    {
+                        t.HasCheckConstraint("CK_Vehicles_CurrentMileage_NonNegative", "\"CurrentMileage\" >= 0");
+
+                        t.HasCheckConstraint("CK_Vehicles_YearOfManufactureOrRegistration_Valid", "\"YearOfManufactureOrRegistration\" >= 1886");
+                    });
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleMaintenanceRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("MileageAtRecord")
+                    .HasColumnType("integer");
+
+                b.Property<DateOnly?>("NextDueDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("OutcomeAndNotes")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)");
+
+                b.Property<DateOnly>("PerformedDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)");
+
+                b.Property<Guid>("VehicleId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Workshop")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VehicleId", "PerformedDate")
+                    .HasDatabaseName("IX_VehicleMaintenanceRecords_VehicleId_PerformedDate");
+
+                b.ToTable("VehicleMaintenanceRecords", t =>
+                    {
+                        t.HasCheckConstraint("CK_VehicleMaintenanceRecords_MileageAtRecord_NonNegative", "\"MileageAtRecord\" >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleMileageEntry", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Mileage")
+                    .HasColumnType("integer");
+
+                b.Property<DateOnly>("RecordedDate")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("VehicleId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VehicleId", "RecordedDate")
+                    .HasDatabaseName("IX_VehicleMileageEntries_VehicleId_RecordedDate");
+
+                b.ToTable("VehicleMileageEntries", t =>
+                    {
+                        t.HasCheckConstraint("CK_VehicleMileageEntries_Mileage_NonNegative", "\"Mileage\" >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleSettings", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer");
+
+                b.Property<int>("WarningMonths")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.ToTable("VehicleSettings", t =>
+                    {
+                        t.HasCheckConstraint("CK_VehicleSettings_Singleton", "\"Id\" = 1");
+
+                        t.HasCheckConstraint("CK_VehicleSettings_WarningMonths_NonNegative", "\"WarningMonths\" >= 0");
+                    });
+
+                b.HasData(
+                    new
+                    {
+                        Id = 1,
+                        WarningMonths = 2
+                    });
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleType", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("ImageContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<byte[]>("ImageData")
+                    .HasColumnType("bytea");
+
+                b.Property<string>("ImagePath")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("NormalizedName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NormalizedName")
+                    .IsUnique()
+                    .HasDatabaseName("IX_VehicleTypes_NormalizedName");
+
+                b.ToTable("VehicleTypes");
+
+                b.HasData(
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000001"),
+                        ImagePath = "/pictures/RTW.jpeg",
+                        IsActive = true,
+                        Name = "RTW",
+                        NormalizedName = "RTW"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000002"),
+                        ImagePath = "/pictures/KTW.jpeg",
+                        IsActive = true,
+                        Name = "KTW",
+                        NormalizedName = "KTW"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000003"),
+                        ImagePath = "/pictures/NotfallRTW.jpeg",
+                        IsActive = true,
+                        Name = "NotfallKTW",
+                        NormalizedName = "NOTFALLKTW"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000004"),
+                        ImagePath = "/pictures/NEF.jpeg",
+                        IsActive = true,
+                        Name = "NEF",
+                        NormalizedName = "NEF"
+                    },
+                    new
+                    {
+                        Id = new Guid("21d2f2c6-53d7-4e16-9b20-000000000005"),
+                        ImagePath = "/pictures/MTW.jpeg",
+                        IsActive = true,
+                        Name = "Mannschaftstransportwagen",
+                        NormalizedName = "MANNSCHAFTSTRANSPORTWAGEN"
                     });
             });
 
@@ -871,6 +1182,35 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("SanApp.Domain.Vehicles.Vehicle", b =>
+            {
+                b.HasOne("SanApp.Domain.Vehicles.VehicleType", "VehicleType")
+                    .WithMany()
+                    .HasForeignKey("VehicleTypeId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.Navigation("VehicleType");
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleMaintenanceRecord", b =>
+            {
+                b.HasOne("SanApp.Domain.Vehicles.Vehicle", null)
+                    .WithMany("MaintenanceRecords")
+                    .HasForeignKey("VehicleId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleMileageEntry", b =>
+            {
+                b.HasOne("SanApp.Domain.Vehicles.Vehicle", null)
+                    .WithMany("MileageReadings")
+                    .HasForeignKey("VehicleId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationDelivery", b =>
             {
                 b.HasOne("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationTransition", null)
@@ -902,6 +1242,13 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("SanApp.Domain.Users.ProgramUser", b =>
             {
                 b.Navigation("Invitations");
+            });
+
+        modelBuilder.Entity("SanApp.Domain.Vehicles.Vehicle", b =>
+            {
+                b.Navigation("MaintenanceRecords");
+
+                b.Navigation("MileageReadings");
             });
 #pragma warning restore 612, 618
     }

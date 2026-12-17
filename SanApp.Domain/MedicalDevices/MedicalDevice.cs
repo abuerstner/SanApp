@@ -81,6 +81,10 @@ public sealed class MedicalDevice : AggregateRoot
 
     public bool IsDecommissioned { get; private set; }
 
+    public byte[]? ImageData { get; private set; }
+
+    public string? ImageContentType { get; private set; }
+
     public IReadOnlyCollection<DeviceInspection> Inspections => _inspections.OrderBy(inspection => inspection.Sequence).ToArray();
 
     [NotMapped]
@@ -173,6 +177,40 @@ public sealed class MedicalDevice : AggregateRoot
         LocationOrAssignment = locationOrAssignment;
         InspectionInterval = inspectionInterval;
         NextInspectionDueDate = nextInspectionDueDate;
+        RefreshStatusCache(currentDate, warningMonths);
+        return true;
+    }
+
+    public bool TrySetImage(byte[]? imageData, string? contentType)
+    {
+        if (!ImageUpload.IsValid(imageData, contentType))
+        {
+            return false;
+        }
+
+        ImageData = imageData!.ToArray();
+        ImageContentType = contentType!.ToLowerInvariant();
+        return true;
+    }
+
+    public void RemoveImage()
+    {
+        ImageData = null;
+        ImageContentType = null;
+    }
+
+    public bool TryUpdateLocationAssignment(
+        DeviceLocationAssignment? locationOrAssignment,
+        DateOnly currentDate,
+        int warningMonths)
+    {
+        if (IsDecommissioned || locationOrAssignment is null || warningMonths < 0)
+        {
+            return false;
+        }
+
+        LocationOrAssignment = locationOrAssignment;
+        NormalizedLocationLabel = locationOrAssignment.Label.ToUpperInvariant();
         RefreshStatusCache(currentDate, warningMonths);
         return true;
     }

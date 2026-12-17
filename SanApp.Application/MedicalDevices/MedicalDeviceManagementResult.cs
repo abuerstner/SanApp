@@ -18,6 +18,12 @@ public sealed record MedicalDeviceManagementResult(
 {
     public Guid CategoryId { get; init; }
 
+    public string? CategoryImagePath { get; init; }
+
+    public string? ImageUrl { get; init; }
+
+    public bool HasCustomImage { get; init; }
+
     public static MedicalDeviceManagementResult From(MedicalDevice device) => new(
         device.Id.Value,
         device.InventoryNumber.Value,
@@ -32,6 +38,11 @@ public sealed record MedicalDeviceManagementResult(
         device.InspectionInterval.Months,
         device.NextInspectionDueDate)
     {
-        CategoryId = device.CategoryId.Value
+        CategoryId = device.CategoryId.Value,
+        CategoryImagePath = device.Category.ImagePath,
+        ImageUrl = device.ImageData is not null && device.ImageContentType is not null
+            ? $"/medical-device-images/{device.Id.Value:D}"
+            : device.Category.ImagePath,
+        HasCustomImage = device.ImageData is not null && device.ImageContentType is not null
     };
 }

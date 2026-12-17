@@ -39,6 +39,8 @@ public sealed class MedicalDeviceConfiguration : IEntityTypeConfiguration<Medica
         builder.Property(device => device.IsManuallyLocked).IsRequired();
         builder.Property(device => device.IsInspectionLocked).IsRequired();
         builder.Property(device => device.IsDecommissioned).IsRequired();
+        builder.Property(device => device.ImageData).HasColumnType("bytea");
+        builder.Property(device => device.ImageContentType).HasMaxLength(100);
         builder.HasIndex(device => device.NormalizedInventoryNumber)
             .IsUnique()
             .HasDatabaseName("IX_MedicalDevices_NormalizedInventoryNumber");

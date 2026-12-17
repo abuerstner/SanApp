@@ -25,12 +25,41 @@ public sealed class BlazorConstitutionTests
         };
         var interactiveComponents = Directory.GetFiles(componentRoot, "*.razor", SearchOption.AllDirectories)
             .Where(path => !StaticServerRenderedCookiePages.Contains(Path.GetFileName(path)))
+            .Where(path => !DynamicallyRenderedDialogs.Contains(Path.GetFileName(path)))
+            .Where(path => Path.GetFileName(path) != "DialogTitle.razor")
             .Select(path => (Path: path, Source: File.ReadAllText(path)))
             .Where(component => interactiveMarkers.Any(marker => component.Source.Contains(marker, StringComparison.Ordinal)));
 
         foreach (var component in interactiveComponents)
         {
             Assert.Contains("@rendermode InteractiveServer", component.Source, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Dialog_providers_are_inside_interactive_pages_and_dialogs_share_the_host_render_mode()
+    {
+        var componentRoot = Path.Combine(AppContext.BaseDirectory, "WebComponents");
+
+        foreach (var (directory, fileName) in new[]
+                 {
+                     ("MedicalDevices", "MedicalDevices.razor"),
+                     ("Roles", "Roles.razor")
+                 })
+        {
+            var source = File.ReadAllText(Path.Combine(componentRoot, "Pages", directory, fileName));
+
+            Assert.Contains("@rendermode InteractiveServer", source, StringComparison.Ordinal);
+            Assert.Contains("<MudDialogProvider", source, StringComparison.Ordinal);
+        }
+
+        foreach (var fileName in DynamicallyRenderedDialogs)
+        {
+            var directory = fileName == "CreateRoleDialog.razor" ? "Roles" : "MedicalDevices";
+            var source = File.ReadAllText(Path.Combine(componentRoot, "Pages", directory, fileName));
+
+            Assert.DoesNotContain("@rendermode", source, StringComparison.Ordinal);
+            Assert.Contains("<DialogTitle Title=", source, StringComparison.Ordinal);
         }
     }
 
@@ -67,6 +96,15 @@ public sealed class BlazorConstitutionTests
         "Login.razor",
         "ChangeBootstrapPassword.razor",
         "Authentication.razor"
+    ];
+
+    private static readonly string[] DynamicallyRenderedDialogs =
+    [
+        "MedicalDeviceCreateDialog.razor",
+        "MedicalDeviceDetailsDialog.razor",
+        "MedicalDeviceEditDialog.razor",
+        "MedicalDeviceInspectionDialog.razor",
+        "CreateRoleDialog.razor"
     ];
 
     [Fact]

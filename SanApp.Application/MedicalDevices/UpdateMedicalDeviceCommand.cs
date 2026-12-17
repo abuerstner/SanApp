@@ -15,4 +15,7 @@ public sealed record UpdateMedicalDeviceCommand(
     string LocationLabel,
     string? LocationReference,
     int InspectionIntervalMonths,
-    DateOnly NextInspectionDueDate) : ICommand<OperationResult<MedicalDeviceResult>>;
+    DateOnly NextInspectionDueDate,
+    byte[]? ImageData = null,
+    string? ImageContentType = null,
+    bool RemoveImage = false) : ICommand<OperationResult<MedicalDeviceResult>>;

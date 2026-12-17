@@ -1,0 +1,101 @@
+@page "/vehicles/due"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = PermissionCatalog.VehiclesNotifications)]
+@using SanApp.Application.Vehicles
+@using SanApp.Domain.Vehicles
+@implements IAsyncDisposable
+@inject IMediator Mediator
+
+<PageTitle>Fahrzeugfälligkeiten</PageTitle>
+
+<MudStack Spacing="3">
+    <MudText Typo="Typo.h4">Fahrzeugfälligkeiten</MudText>
+    @if (Error is not null)
+    {
+        <MudAlert Severity="Severity.Error">@Error</MudAlert>
+    }
+    else if (Notice is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else
+    {
+        <MudText>@Notice.DueSoonCount bald fällig, @Notice.OverdueCount überfällig.</MudText>
+        <MudTable T="DueVehicleNotificationResult" Items="Notice.Vehicles" Hover="true" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Kennzeichen</MudTh><MudTh>Funkrufname</MudTh><MudTh>Status</MudTh>
+                <MudTh>HU fällig am</MudTh><MudTh>Wartung fällig am</MudTh><MudTh>Aktionen</MudTh>
+            </HeaderContent>
+            <RowTemplate Context="vehicle">
+                <MudTd DataLabel="Kennzeichen">@vehicle.LicensePlate</MudTd>
+                <MudTd DataLabel="Funkrufname">@vehicle.RadioCallSign</MudTd>
+                <MudTd DataLabel="Status">@(vehicle.IsOverdue ? "Überfällig" : "Bald fällig") — @StatusText(vehicle.Status)</MudTd>
+                <MudTd DataLabel="HU fällig am">@FormatDate(vehicle.NextTechnicalInspectionDueDate)</MudTd>
+                <MudTd DataLabel="Wartung fällig am">@FormatDate(vehicle.NextMaintenanceDueDate)</MudTd>
+                <MudTd DataLabel="Aktionen">
+                    <AuthorizeView Policy="@PermissionCatalog.VehiclesView">
+                        <Authorized><MudButton Href="@($"/vehicles/{vehicle.Id}")" Size="Size.Small">Fahrzeug ansehen</MudButton></Authorized>
+                    </AuthorizeView>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent><MudText Class="pa-4">Keine Fahrzeuge sind innerhalb des Vorwarnzeitraums fällig.</MudText></NoRecordsContent>
+        </MudTable>
+    }
+</MudStack>
+
+@code {
+    private readonly CancellationTokenSource _cancellation = new();
+    private Task? _polling;
+    private DueVehiclesNotificationResult? Notice { get; set; }
+    private string? Error { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+        _polling = PollAsync(_cancellation.Token);
+    }
+
+    private async Task RefreshAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetDueOrOverdueVehiclesQuery(), _cancellation.Token);
+        Notice = result.IsSuccess ? result.Value : null;
+        Error = result.IsSuccess ? null : result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugfälligkeiten konnten nicht geladen werden.";
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken))
+            {
+                await InvokeAsync(async () =>
+                {
+                    await RefreshAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private static string FormatDate(DateOnly? date) => date?.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE")) ?? "Nicht festgelegt";
+
+    private static string StatusText(VehicleStatus status) => status switch
+    {
+        VehicleStatus.Operational => "Einsatzbereit",
+        VehicleStatus.ConditionallyOperational => "Bedingt einsatzbereit",
+        VehicleStatus.Locked => "In Werkstatt / Gesperrt",
+        VehicleStatus.Decommissioned => "Ausgemustert",
+        _ => status.ToString()
+    };
+
+    public async ValueTask DisposeAsync()
+    {
+        await _cancellation.CancelAsync();
+        if (_polling is not null) await _polling;
+        _cancellation.Dispose();
+    }
+}

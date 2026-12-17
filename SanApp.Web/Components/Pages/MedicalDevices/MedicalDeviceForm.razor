@@ -3,18 +3,29 @@
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesManage)]
 @using SanApp.Application.MedicalDevices
+@using SanApp.Application.Vehicles
 @using SanApp.Domain.MedicalDevices
+@using SanApp.Web.Services
 @inject IMediator Mediator
 @inject NavigationManager Navigation
 @inject IAuthorizationService AuthorizationService
 @inject IServiceProvider Services
 
-<PageTitle>@(Id.HasValue ? "Gerät bearbeiten" : "Gerät erfassen")</PageTitle>
+@if (!IsDialog)
+{
+    <PageTitle>@(Id.HasValue ? "Gerät bearbeiten" : "Gerät erfassen")</PageTitle>
+}
 
-<MudPopoverProvider />
+@if (!IsDialog)
+{
+    <MudPopoverProvider />
+}
 
 <MudStack Spacing="3">
-    <MudText Typo="Typo.h4">@(Id.HasValue ? "Gerät bearbeiten" : "Gerät erfassen")</MudText>
+    @if (!IsDialog)
+    {
+        <MudText Typo="Typo.h4">@(Id.HasValue ? "Gerät bearbeiten" : "Gerät erfassen")</MudText>
+    }
     @if (Feedback is not null)
     {
         <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
@@ -28,26 +39,73 @@
         <MudPaper Class="form-card pa-4">
             <EditForm Model="Form" OnSubmit="SaveAsync" FormName="medical-device-form">
                 <MudStack Spacing="2">
-                    <MudTextField T="string" Label="Inventarnummer" Value="@InventoryNumberDisplay" ReadOnly="true"
-                                  HelperText="@(Id.HasValue ? null : "Wird beim Speichern automatisch im Format MED-000001 vergeben.")" />
-                    <MudTextField T="string" Label="Seriennummer" @bind-Value="Form.SerialNumber" Required="true" />
-                    <MudTextField T="string" Label="Hersteller" @bind-Value="Form.Manufacturer" Required="true" />
-                    <MudTextField T="string" Label="Modell" @bind-Value="Form.Model" Required="true" />
-                    <MudSelect T="Guid?" Label="Kategorie" @bind-Value="Form.CategoryId" Required="true">
-                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">Kategorie auswählen</MudSelectItem>
-                        @foreach (var category in Categories)
-                        {
-                            <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(category.Name + (category.IsActive ? string.Empty : " (inaktiv, bestehend)"))</MudSelectItem>
-                        }
-                    </MudSelect>
-                    <MudDatePicker Label="Anschaffungs- oder Inbetriebnahmedatum" @bind-Date="Form.AcquisitionOrCommissioningDate" Culture="@GermanCulture" Required="true" />
-                    <MudTextField T="string" Label="Standort oder Zuordnung" @bind-Value="Form.LocationLabel" Required="true" />
-                    <MudTextField T="string" Label="Referenz zum Standort oder zur Zuordnung" @bind-Value="Form.LocationReference" />
-                    <MudNumericField T="int" Label="Prüfintervall in Monaten" @bind-Value="Form.InspectionIntervalMonths" Required="true" />
-                    <MudDatePicker Label="Nächste Prüfung fällig am" @bind-Date="Form.NextInspectionDueDate" Culture="@GermanCulture" Required="true" />
+                    <MudGrid Class="medical-device-form-header" Spacing="3">
+                        <MudItem xs="12" sm="4">
+                            <MudStack Spacing="2">
+                                <MudSelect T="Guid?" Label="Kategorie" @bind-Value="Form.CategoryId" Required="true">
+                                    <MudSelectItem T="Guid?" Value="@((Guid?)null)">Kategorie auswählen</MudSelectItem>
+                                    @foreach (var category in Categories)
+                                    {
+                                        <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@(category.Name + (category.IsActive ? string.Empty : " (inaktiv, bestehend)"))</MudSelectItem>
+                                    }
+                                </MudSelect>
+                                <label for="medical-device-image">Gerätebild (JPEG, PNG oder WebP; maximal 2 MB)</label>
+                                <InputFile id="medical-device-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
+                                @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
+                                {
+                                    <img src="@imageUrl" alt="Gerätebild-Vorschau" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+                                }
+                                @if (Form.HasCustomImage || _uploadedImageData is not null)
+                                {
+                                    <MudButton Variant="Variant.Text" OnClick="RemoveUploadedImage">Individuelles Bild entfernen</MudButton>
+                                }
+                            </MudStack>
+                        </MudItem>
+                        <MudItem xs="12" sm="8">
+                            <MudStack Spacing="2">
+                                <MudTextField T="string" Label="Inventarnummer" Value="@InventoryNumberDisplay" ReadOnly="true"
+                                              HelperText="@(Id.HasValue ? null : "Wird beim Speichern automatisch im Format MED-000001 vergeben.")" />
+                                <MudTextField T="string" Label="Seriennummer" @bind-Value="Form.SerialNumber" Required="true" />
+                                <MudTextField T="string" Label="Hersteller" @bind-Value="Form.Manufacturer" Required="true" />
+                                <MudTextField T="string" Label="Modell" @bind-Value="Form.Model" Required="true" />
+                            </MudStack>
+                        </MudItem>
+                    </MudGrid>
+                    <div class="medical-device-form-properties">
+                        <MudDatePicker Label="Anschaffungs- oder Inbetriebnahmedatum" @bind-Date="Form.AcquisitionOrCommissioningDate" Culture="@GermanCulture" Required="true" />
+                        <div class="medical-device-form-assignment-fields">
+                            <MudSelect T="DeviceAssignmentType" Label="Zuordnungsart" Value="@Form.AssignmentType" ValueChanged="AssignmentTypeChangedAsync">
+                                <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.FreeText">Freier Standort</MudSelectItem>
+                                <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.StorageLocation">Lagerort</MudSelectItem>
+                                <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.Vehicle">Fahrzeug</MudSelectItem>
+                                <MudSelectItem T="DeviceAssignmentType" Value="@DeviceAssignmentType.Event">Veranstaltung</MudSelectItem>
+                            </MudSelect>
+                            @if (Form.AssignmentType == DeviceAssignmentType.Vehicle)
+                            {
+                                <MudSelect T="Guid" Label="Fahrzeug" Value="@Form.VehicleId" ValueChanged="VehicleChangedAsync" Required="true">
+                                    <MudSelectItem T="Guid" Value="@Guid.Empty">Fahrzeug auswählen</MudSelectItem>
+                                    @foreach (var vehicle in ActiveVehicles)
+                                    {
+                                        <MudSelectItem T="Guid" Value="@vehicle.Id">@vehicle.RadioCallSign – @vehicle.LicensePlate</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            }
+                            else
+                            {
+                                <div class="medical-device-form-location-fields">
+                                    <MudTextField T="string" Label="Standort oder Zuordnung" @bind-Value="Form.LocationLabel" Required="true" />
+                                    <MudTextField T="string" Label="Referenz zum Standort oder zur Zuordnung" @bind-Value="Form.LocationReference" />
+                                </div>
+                            }
+                        </div>
+                        <div class="medical-device-form-inspection-fields">
+                            <MudDatePicker Label="Nächste Prüfung fällig am" @bind-Date="Form.NextInspectionDueDate" Culture="@GermanCulture" Required="true" />
+                            <MudNumericField T="int" Label="Prüfintervall in Monaten" @bind-Value="Form.InspectionIntervalMonths" Required="true" />
+                        </div>
+                    </div>
                     <MudStack Row="true" Spacing="2">
                         <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsSaving">Speichern</MudButton>
-                        <MudButton Href="/" Variant="Variant.Text">Abbrechen</MudButton>
+                        <MudButton OnClick="Cancel" Variant="Variant.Text">Abbrechen</MudButton>
                     </MudStack>
                 </MudStack>
             </EditForm>
@@ -64,10 +122,20 @@
     private int _loadVersion;
     private Guid? _loadedId;
     private bool _hasLoaded;
+    private byte[]? _uploadedImageData;
+    private string? _uploadedImageContentType;
+    private bool _removeImage;
     private IReadOnlyList<MedicalDeviceCategoryResult> Categories { get; set; } = [];
+    private IReadOnlyList<VehicleAssignmentOption> ActiveVehicles { get; set; } = [];
 
     [Parameter]
     public Guid? Id { get; set; }
+
+    [Parameter]
+    public bool IsDialog { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance? MudDialog { get; set; }
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
@@ -82,11 +150,24 @@
     private string? Feedback { get; set; }
     private string InventoryNumberDisplay => Id.HasValue ? Form?.InventoryNumber ?? string.Empty : "Wird automatisch vergeben";
     private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private string? ImagePreviewUrl => _uploadedImageData is not null && _uploadedImageContentType is not null
+        ? $"data:{_uploadedImageContentType};base64,{Convert.ToBase64String(_uploadedImageData)}"
+        : Form is null
+            ? null
+            : Form.HasCustomImage && !_removeImage
+                ? Form.ImageUrl
+                : Categories.FirstOrDefault(category => category.Id == Form.CategoryId)?.ImagePath ?? Form.CategoryImagePath;
 
     protected override async Task OnParametersSetAsync()
     {
         var version = ++_loadVersion;
         var id = Id;
+        if (_loadedId != id)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            _removeImage = false;
+        }
         IsLoading = true;
         IsReady = false;
         Feedback = null;
@@ -132,8 +213,14 @@
                         Manufacturer = device.Manufacturer, Model = device.Model, CategoryId = device.CategoryId,
                         AcquisitionOrCommissioningDate = device.AcquisitionOrCommissioningDate.ToDateTime(TimeOnly.MinValue),
                         AssignmentType = device.AssignmentType, LocationLabel = device.LocationLabel,
-                        LocationReference = device.LocationReference, InspectionIntervalMonths = device.InspectionIntervalMonths,
-                        NextInspectionDueDate = device.NextInspectionDueDate.ToDateTime(TimeOnly.MinValue)
+                        LocationReference = device.LocationReference,
+                        VehicleId = device.AssignmentType == DeviceAssignmentType.Vehicle
+                            && Guid.TryParse(device.LocationReference, out var vehicleId) ? vehicleId : Guid.Empty,
+                        InspectionIntervalMonths = device.InspectionIntervalMonths,
+                        NextInspectionDueDate = device.NextInspectionDueDate.ToDateTime(TimeOnly.MinValue),
+                        ImageUrl = device.ImageUrl,
+                        CategoryImagePath = device.CategoryImagePath,
+                        HasCustomImage = device.HasCustomImage
                     };
                 }
                 IsReady = true;
@@ -161,6 +248,20 @@
 
         if (IsReady && Form is not null)
         {
+            if (Form.AssignmentType == DeviceAssignmentType.Vehicle)
+            {
+                var activeVehicles = await Mediator.QueryAsync(new GetActiveVehiclesForDeviceAssignmentQuery());
+                if (version != _loadVersion) return;
+                if (activeVehicles is null || !activeVehicles.IsSuccess || activeVehicles.Value is null)
+                {
+                    Feedback = activeVehicles?.Errors.FirstOrDefault()?.Message ?? "Die aktiven Fahrzeuge konnten nicht geladen werden.";
+                }
+                else
+                {
+                    ActiveVehicles = activeVehicles.Value;
+                }
+            }
+
             var categories = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(
                 SelectedCategoryId: Form.CategoryId));
             if (version != _loadVersion) return;
@@ -219,6 +320,25 @@
                 return;
             }
 
+            if (form.AssignmentType == DeviceAssignmentType.Vehicle)
+            {
+                if (ActiveVehicles.Count == 0)
+                {
+                    await LoadActiveVehiclesAsync();
+                    if (version != _loadVersion || !ReferenceEquals(Form, form)) return;
+                }
+
+                var vehicle = ActiveVehicles.FirstOrDefault(item => item.Id == form.VehicleId);
+                if (vehicle is null)
+                {
+                    Feedback = "Bitte wählen Sie ein aktives Fahrzeug aus.";
+                    return;
+                }
+
+                form.LocationReference = form.VehicleId.ToString("D");
+                form.LocationLabel = $"{vehicle.RadioCallSign} – {vehicle.LicensePlate}";
+            }
+
             var acquisition = DateOnly.FromDateTime(form.AcquisitionOrCommissioningDate.Value);
             var due = DateOnly.FromDateTime(form.NextInspectionDueDate.Value);
             OperationResult<MedicalDeviceResult> result;
@@ -226,7 +346,7 @@
             {
                 var command = new UpdateMedicalDeviceCommand(deviceId, form.SerialNumber, form.Manufacturer,
                     form.Model, categoryId, acquisition, form.AssignmentType, form.LocationLabel, form.LocationReference,
-                    form.InspectionIntervalMonths, due);
+                    form.InspectionIntervalMonths, due, _uploadedImageData, _uploadedImageContentType, _removeImage);
                 var validation = new UpdateMedicalDeviceCommandValidator().Validate(command);
                 if (!validation.IsValid)
                 {
@@ -239,7 +359,7 @@
             {
                 var command = new CreateMedicalDeviceCommand(form.SerialNumber, form.Manufacturer,
                     form.Model, categoryId, acquisition, form.AssignmentType, form.LocationLabel, form.LocationReference,
-                    form.InspectionIntervalMonths, due);
+                    form.InspectionIntervalMonths, due, _uploadedImageData, _uploadedImageContentType);
                 var validation = new CreateMedicalDeviceCommandValidator().Validate(command);
                 if (!validation.IsValid)
                 {
@@ -258,6 +378,12 @@
             }
 
             (Services.GetService(typeof(MedicalDeviceChangeNotifier)) as MedicalDeviceChangeNotifier)?.NotifyChanged();
+            if (IsDialog)
+            {
+                MudDialog?.Close(DialogResult.Ok(true));
+                return;
+            }
+
             var canView = await HasPermissionAsync(PermissionCatalog.MedicalDevicesView);
             if (version != _loadVersion || id != Id || !ReferenceEquals(Form, form)) return;
             if (canView)
@@ -277,6 +403,92 @@
         finally
         {
             IsSaving = false;
+        }
+    }
+
+    private void Cancel()
+    {
+        if (IsDialog)
+        {
+            MudDialog?.Cancel();
+            return;
+        }
+
+        Navigation.NavigateTo("/");
+    }
+
+    private async Task ImageChangedAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            var image = await ImageUploadReader.ReadAsync(args.File);
+            _uploadedImageData = image.Data;
+            _uploadedImageContentType = image.ContentType;
+            _removeImage = false;
+            Feedback = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            Feedback = exception.Message;
+        }
+        catch (IOException)
+        {
+            Feedback = "Das Bild konnte nicht gelesen werden.";
+        }
+    }
+
+    private void RemoveUploadedImage()
+    {
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
+        _removeImage = Form?.HasCustomImage == true;
+    }
+
+    private Task AssignmentTypeChangedAsync(DeviceAssignmentType assignmentType)
+    {
+        if (Form is null) return Task.CompletedTask;
+        if (Form.AssignmentType == DeviceAssignmentType.Vehicle && assignmentType != DeviceAssignmentType.Vehicle)
+        {
+            Form.LocationLabel = string.Empty;
+            Form.LocationReference = null;
+        }
+
+        Form.AssignmentType = assignmentType;
+        if (assignmentType == DeviceAssignmentType.Vehicle)
+        {
+            Form.VehicleId = Guid.TryParse(Form.LocationReference, out var vehicleId) ? vehicleId : Guid.Empty;
+            return LoadActiveVehiclesAsync();
+        }
+
+        Form.VehicleId = Guid.Empty;
+        return Task.CompletedTask;
+    }
+
+    private Task VehicleChangedAsync(Guid vehicleId)
+    {
+        if (Form is null) return Task.CompletedTask;
+        Form.VehicleId = vehicleId;
+        var vehicle = ActiveVehicles.FirstOrDefault(item => item.Id == vehicleId);
+        if (vehicle is not null)
+        {
+            Form.LocationReference = vehicleId.ToString("D");
+            Form.LocationLabel = $"{vehicle.RadioCallSign} – {vehicle.LicensePlate}";
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadActiveVehiclesAsync()
+    {
+        var result = await Mediator.QueryAsync(new GetActiveVehiclesForDeviceAssignmentQuery());
+        if (result is not null && result.IsSuccess && result.Value is not null)
+        {
+            ActiveVehicles = result.Value;
+        }
+        else
+        {
+            ActiveVehicles = [];
+            Feedback = result?.Errors.FirstOrDefault()?.Message ?? "Die aktiven Fahrzeuge konnten nicht geladen werden.";
         }
     }
 
@@ -302,7 +514,11 @@
         public DeviceAssignmentType AssignmentType { get; set; }
         public string LocationLabel { get; set; } = string.Empty;
         public string? LocationReference { get; set; }
+        public Guid VehicleId { get; set; }
         public int InspectionIntervalMonths { get; set; }
         public DateTime? NextInspectionDueDate { get; set; }
+        public string? ImageUrl { get; set; }
+        public string? CategoryImagePath { get; set; }
+        public bool HasCustomImage { get; set; }
     }
 }

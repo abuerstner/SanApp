@@ -2,7 +2,10 @@
 @page "/medical-devices/categories"
 @rendermode InteractiveServer
 @attribute [Authorize(Policy = PermissionCatalog.MedicalDevicesConfigure)]
+@using System.Collections.Generic
+@using System.Threading.Tasks
 @using SanApp.Application.MedicalDevices
+@using SanApp.Web.Services
 @inject IMediator Mediator
 
 <PageTitle>Optionen - Gerätekategorien</PageTitle>
@@ -20,6 +23,12 @@
                 <MudTextField T="string" Label="Bezeichnung" @bind-Value="Form!.Name" Required="true" MaxLength="100" />
                 @if (Form?.Id is not null)
                 {
+                    <label for="medical-device-category-image">Defaultbild hochladen (JPEG, PNG oder WebP; maximal 2 MB)</label>
+                    <InputFile id="medical-device-category-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
+                    @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
+                    {
+                        <img src="@imageUrl" alt="Defaultbild-Vorschau für @Form.Name" width="180" height="120" style="object-fit:cover;border-radius:4px" />
+                    }
                     <MudSwitch T="bool" Label="Aktiv und für neue Geräte auswählbar" @bind-Value="Form.IsActive" />
                 }
                 <MudStack Row="true" Spacing="2">
@@ -43,9 +52,15 @@
         {
             <MudTable T="MedicalDeviceCategoryResult" Items="Categories" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm">
                 <HeaderContent>
-                    <MudTh>Kategorie</MudTh><MudTh>Status</MudTh><MudTh>Aktionen</MudTh>
+                    <MudTh>Bild</MudTh><MudTh>Kategorie</MudTh><MudTh>Status</MudTh><MudTh>Aktionen</MudTh>
                 </HeaderContent>
                 <RowTemplate Context="category">
+                    <MudTd DataLabel="Bild">
+                        @if (!string.IsNullOrWhiteSpace(category.ImagePath))
+                        {
+                            <img src="@(category.ImagePath)" alt="Bild für @category.Name" width="56" height="56" style="object-fit:cover;border-radius:4px" />
+                        }
+                    </MudTd>
                     <MudTd DataLabel="Kategorie">@category.Name</MudTd>
                     <MudTd DataLabel="Status">@(category.IsActive ? "Aktiv" : "Inaktiv")</MudTd>
                     <MudTd DataLabel="Aktionen">
@@ -69,11 +84,18 @@
     private bool IsSaving { get; set; }
     private string? Feedback { get; set; }
     private Severity FeedbackSeverity { get; set; } = Severity.Error;
+    private byte[]? _uploadedImageData;
+    private string? _uploadedImageContentType;
+    private string? ImagePreviewUrl => _uploadedImageData is not null && _uploadedImageContentType is not null
+        ? $"data:{_uploadedImageContentType};base64,{Convert.ToBase64String(_uploadedImageData)}"
+        : Form?.Id is Guid id
+            ? Categories.FirstOrDefault(category => category.Id == id)?.ImagePath
+            : null;
 
     protected override async Task OnInitializedAsync()
     {
         Form ??= new MedicalDeviceCategoryForm();
-        await LoadAsync();
+        await LoadAsync().ConfigureAwait(false);
     }
 
     private async Task LoadAsync()
@@ -81,7 +103,7 @@
         IsLoading = true;
         try
         {
-            var result = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(IncludeInactive: true));
+            var result = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(IncludeInactive: true)).ConfigureAwait(false);
             if (result.IsSuccess && result.Value is not null)
             {
                 Categories = result.Value.Categories;
@@ -107,24 +129,36 @@
     private void Edit(MedicalDeviceCategoryResult category)
     {
         Form = new MedicalDeviceCategoryForm { Id = category.Id, Name = category.Name, IsActive = category.IsActive };
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
         Feedback = null;
     }
 
     private void StartNew()
     {
         Form = new MedicalDeviceCategoryForm();
+        _uploadedImageData = null;
+        _uploadedImageContentType = null;
         Feedback = null;
     }
 
     private async Task SaveAsync()
     {
         if (IsSaving || Form is null) return;
+        if (Form.Id.HasValue && (_uploadedImageData is null || _uploadedImageContentType is null))
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Bitte laden Sie ein Defaultbild hoch.";
+            return;
+        }
+
         IsSaving = true;
         try
         {
             var result = Form.Id is Guid id
-                ? await Mediator.SendAsync(new UpdateMedicalDeviceCategoryCommand(id, Form.Name, Form.IsActive))
-                : await Mediator.SendAsync(new CreateMedicalDeviceCategoryCommand(Form.Name));
+                ? await Mediator.SendAsync(new UpdateMedicalDeviceCategoryCommand(
+                    id, Form.Name, Form.IsActive, _uploadedImageData, _uploadedImageContentType)).ConfigureAwait(false)
+                : await Mediator.SendAsync(new CreateMedicalDeviceCategoryCommand(Form.Name)).ConfigureAwait(false);
             if (!result.IsSuccess)
             {
                 Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
@@ -133,7 +167,7 @@
 
             var successMessage = Form.Id.HasValue ? "Die Kategorie wurde aktualisiert." : "Die Kategorie wurde angelegt.";
             StartNew();
-            await LoadAsync();
+            await LoadAsync().ConfigureAwait(false);
             FeedbackSeverity = Severity.Success;
             Feedback = successMessage;
         }
@@ -149,8 +183,8 @@
 
     private async Task ToggleAsync(MedicalDeviceCategoryResult category)
     {
-        var result = await Mediator.SendAsync(new UpdateMedicalDeviceCategoryCommand(
-            category.Id, category.Name, !category.IsActive));
+        var result = await Mediator.SendAsync(new SetMedicalDeviceCategoryActiveCommand(
+            category.Id, !category.IsActive)).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
             FeedbackSeverity = Severity.Error;
@@ -159,9 +193,32 @@
         }
 
         var successMessage = category.IsActive ? "Die Kategorie wurde deaktiviert." : "Die Kategorie wurde aktiviert.";
-        await LoadAsync();
+        await LoadAsync().ConfigureAwait(false);
         FeedbackSeverity = Severity.Success;
         Feedback = successMessage;
+    }
+
+    private async Task ImageChangedAsync(InputFileChangeEventArgs args)
+    {
+        try
+        {
+            var image = await ImageUploadReader.ReadAsync(args.File);
+            _uploadedImageData = image.Data;
+            _uploadedImageContentType = image.ContentType;
+            Feedback = null;
+        }
+        catch (InvalidDataException exception)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            Feedback = exception.Message;
+        }
+        catch (IOException)
+        {
+            _uploadedImageData = null;
+            _uploadedImageContentType = null;
+            Feedback = "Das Bild konnte nicht gelesen werden.";
+        }
     }
 
     public sealed class MedicalDeviceCategoryForm

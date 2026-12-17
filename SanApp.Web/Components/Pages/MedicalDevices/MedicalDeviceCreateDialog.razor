@@ -1,0 +1,13 @@
+<MudDialog>
+    <TitleContent>
+        <DialogTitle Title="Gerät erfassen" DialogInstance="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MedicalDeviceForm IsDialog="true" />
+    </DialogContent>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+}
