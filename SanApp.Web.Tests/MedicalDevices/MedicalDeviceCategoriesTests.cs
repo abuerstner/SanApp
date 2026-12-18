@@ -84,9 +84,9 @@ public sealed class MedicalDeviceCategoriesTests
 
         mediator.Verify(service => service.SendCommandAsync(
             It.Is<ICommand<OperationResult<MedicalDeviceCategoryResult>>>(command =>
-                command is UpdateMedicalDeviceCategoryCommand update
-                && update.ImageContentType == "image/jpeg"
-                && update.ImageData!.SequenceEqual(imageData)),
+                command.GetType() == typeof(UpdateMedicalDeviceCategoryCommand)
+                && ((UpdateMedicalDeviceCategoryCommand)command).ImageContentType == "image/jpeg"
+                && ((UpdateMedicalDeviceCategoryCommand)command).ImageData!.SequenceEqual(imageData)),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

@@ -20,31 +20,6 @@
         </AuthorizeView>
     </MudStack>
 
-    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
-        <MudTextField T="string" Label="Suche" Value="@SearchText" ValueChanged="SearchChangedAsync" MaxLength="200" />
-        <MudSelect T="DeviceStatus?" Label="Status" Value="@Status" ValueChanged="StatusChangedAsync">
-            <MudSelectItem T="DeviceStatus?" Value="@((DeviceStatus?)null)">Alle Status</MudSelectItem>
-            @foreach (var status in Enum.GetValues<DeviceStatus>())
-            {
-                <MudSelectItem T="DeviceStatus?" Value="@((DeviceStatus?)status)">@StatusText(status)</MudSelectItem>
-            }
-        </MudSelect>
-        <MudSelect T="Guid?" Label="Kategorie" Value="@CategoryId" ValueChanged="CategoryChangedAsync">
-            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Alle Kategorien</MudSelectItem>
-            @foreach (var category in Categories)
-            {
-                <MudSelectItem T="Guid?" Value="@((Guid?)category.Id)">@category.Name@(category.IsActive ? string.Empty : " (inaktiv)")</MudSelectItem>
-            }
-        </MudSelect>
-        <MudTextField T="string" Label="Standort / Zuordnung" Value="@Location" ValueChanged="LocationChangedAsync" MaxLength="200" />
-        <MudSelect T="string" Label="Sortieren nach" Value="@SortBy" ValueChanged="SortChangedAsync">
-            <MudSelectItem T="string" Value="@("InventoryNumber")">Inventarnummer</MudSelectItem>
-            <MudSelectItem T="string" Value="@("DueDate")">Prüfung fällig am</MudSelectItem>
-            <MudSelectItem T="string" Value="@("Category")">Kategorie</MudSelectItem>
-        </MudSelect>
-        <MudSwitch T="bool" Label="Absteigend" Value="@Descending" ValueChanged="DirectionChangedAsync" />
-    </MudStack>
-
     @if (Error is not null)
     {
         <MudAlert Severity="Severity.Error">@Error</MudAlert>
@@ -55,73 +30,90 @@
     }
     else if (Error is null)
     {
-        <MudTable T="MedicalDeviceResult" Items="Devices" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
-            <HeaderContent>
-                <MudTh>Bild</MudTh><MudTh>Inventarnummer</MudTh><MudTh>Gerät</MudTh><MudTh>Kategorie</MudTh>
-                <MudTh>Standort / Zuordnung</MudTh><MudTh>Status</MudTh><MudTh>Prüfung fällig am</MudTh><MudTh>Aktionen</MudTh>
-            </HeaderContent>
-            <RowTemplate Context="device">
-                <MudTd DataLabel="Bild">
-                    @if (!string.IsNullOrWhiteSpace(device.ImageUrl))
-                    {
-                        <MudLink OnClick="@(() => OpenDetailsDialogAsync(device.Id))"><img src="@device.ImageUrl" alt="Bild für @device.InventoryNumber" width="56" height="56" style="object-fit:cover;border-radius:4px" /></MudLink>
-                    }
-                </MudTd>
-                <MudTd DataLabel="Inventarnummer"><MudLink OnClick="@(() => OpenDetailsDialogAsync(device.Id))">@device.InventoryNumber</MudLink></MudTd>
-                <MudTd DataLabel="Gerät"><MudLink OnClick="@(() => OpenDetailsDialogAsync(device.Id))">@device.Manufacturer @device.Model</MudLink></MudTd>
-                <MudTd DataLabel="Kategorie">@device.Category</MudTd>
-                <MudTd DataLabel="Standort / Zuordnung">@device.LocationLabel</MudTd>
-                <MudTd DataLabel="Status">
-                    <MudTooltip Text="@StatusLabel(device)">
-                        <MudIcon Icon="@StatusIcon(device.Status)" Color="@StatusColor(device.Status)" aria-label="@StatusLabel(device)" />
-                    </MudTooltip>
-                </MudTd>
-                <MudTd DataLabel="Prüfung fällig am">@FormatDate(device.NextInspectionDueDate)</MudTd>
-                <MudTd DataLabel="Aktionen">
-                    <MudStack Row="true" Spacing="1" Class="table-actions">
-                        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
-                            <Authorized>
-                                @if (!device.IsDecommissioned)
-                                {
-                                    <MudIconButton OnClick="@(() => OpenEditDialogAsync(device.Id))" Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Bearbeiten" aria-label="Bearbeiten" />
-                                }
-                            </Authorized>
-                        </AuthorizeView>
-                        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesInspect">
-                            <Authorized>
-                                @if (!device.IsDecommissioned)
-                                {
-                                    <MudIconButton OnClick="@(() => OpenInspectionDialogAsync(device.Id))" Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" title="Prüfen" aria-label="Prüfen" />
-                                }
-                            </Authorized>
-                        </AuthorizeView>
-                    </MudStack>
-                </MudTd>
-            </RowTemplate>
+        <MudDataGrid T="MedicalDeviceResult" Items="Devices" Filterable="true" FilterMode="DataGridFilterMode.ColumnFilterMenu" QuickFilter="QuickFilter"
+                     Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" HorizontalScrollbar="true"
+                     Class="medical-devices-grid" @bind-CurrentPage="CurrentPage">
+            <ToolBarContent>
+                <MudText Typo="Typo.h6">Geräteliste</MudText>
+                <MudSpacer />
+                <MudTextField T="string" Label="Suche" @bind-Value="SearchText" Immediate="true" MaxLength="200" />
+            </ToolBarContent>
+            <Columns>
+                <TemplateColumn Title="Bild" Sortable="false" Filterable="false">
+                    <CellTemplate Context="cell">
+                        @if (!string.IsNullOrWhiteSpace(cell.Item.ImageUrl))
+                        {
+                            <MudLink OnClick="@(() => OpenDetailsDialogAsync(cell.Item.Id))"><img src="@cell.Item.ImageUrl" alt="Bild für @cell.Item.InventoryNumber" width="56" height="56" style="object-fit:cover;border-radius:4px" /></MudLink>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="device => device.InventoryNumber" Title="Inventarnummer">
+                    <CellTemplate Context="cell"><MudLink OnClick="@(() => OpenDetailsDialogAsync(cell.Item.Id))">@cell.Item.InventoryNumber</MudLink></CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="device => device.Manufacturer" Title="Gerät">
+                    <CellTemplate Context="cell"><MudLink OnClick="@(() => OpenDetailsDialogAsync(cell.Item.Id))">@cell.Item.Manufacturer @cell.Item.Model</MudLink></CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="device => device.Category" Title="Kategorie">
+                    <FilterTemplate Context="filter">
+                        <MudSelect T="string" Label="Kategorie" Clearable="true"
+                                   Value="@GetSelectedCategory(filter)"
+                                   ValueChanged="@(category => ApplyCategoryFilterAsync(filter, category))">
+                            @foreach (var category in Categories)
+                            {
+                                <MudSelectItem T="string" Value="@category.Name">@category.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </FilterTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="device => device.LocationLabel" Title="Standort / Zuordnung" />
+                <PropertyColumn Property="device => device.Status" Title="Status">
+                    <CellTemplate Context="cell">
+                        <MudTooltip Text="@StatusLabel(cell.Item)">
+                            <MudIcon Icon="@StatusIcon(cell.Item.Status)" Color="@StatusColor(cell.Item.Status)" aria-label="@StatusLabel(cell.Item)" />
+                        </MudTooltip>
+                    </CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="device => device.NextInspectionDueDate" Title="Prüfung fällig am">
+                    <CellTemplate Context="cell">@FormatDate(cell.Item.NextInspectionDueDate)</CellTemplate>
+                </PropertyColumn>
+                <TemplateColumn Title="Aktionen" Sortable="false" Filterable="false" StickyRight="true">
+                    <CellTemplate Context="cell">
+                        <MudStack Row="true" Spacing="1" Class="table-actions">
+                            <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesManage">
+                                <Authorized>
+                                    @if (!cell.Item.IsDecommissioned)
+                                    {
+                                        <MudIconButton OnClick="@(() => OpenEditDialogAsync(cell.Item.Id))" Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Bearbeiten" aria-label="Bearbeiten" />
+                                    }
+                                </Authorized>
+                            </AuthorizeView>
+                            <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesInspect">
+                                <Authorized>
+                                    @if (!cell.Item.IsDecommissioned)
+                                    {
+                                        <MudIconButton OnClick="@(() => OpenInspectionDialogAsync(cell.Item.Id))" Icon="@Icons.Material.Filled.FactCheck" Size="Size.Small" title="Prüfen" aria-label="Prüfen" />
+                                    }
+                                </Authorized>
+                            </AuthorizeView>
+                        </MudStack>
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
             <NoRecordsContent><MudText Class="pa-4">Keine Medizinprodukte gefunden.</MudText></NoRecordsContent>
-        </MudTable>
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-            <MudButton Disabled="@(PageNumber <= 1)" OnClick="PreviousPageAsync">Zurück</MudButton>
-            <MudText>Seite @PageNumber von @TotalPages (@TotalCount Geräte)</MudText>
-            <MudButton Disabled="@(PageNumber >= TotalPages)" OnClick="NextPageAsync">Weiter</MudButton>
-        </MudStack>
+            <PagerContent>
+                <MudDataGridPager T="MedicalDeviceResult" PageSizeOptions="@(new int[] { 25, 50, 100 })" />
+            </PagerContent>
+        </MudDataGrid>
     }
 </MudStack>
 
 @code {
     [PersistentState] public string? SearchText { get; set; }
-    [PersistentState] public DeviceStatus? Status { get; set; }
-    [PersistentState] public Guid? CategoryId { get; set; }
-    [PersistentState] public string? Location { get; set; }
-    [PersistentState] public string? SortBy { get; set; }
-    [PersistentState] public bool Descending { get; set; }
-    [PersistentState] public int PageNumber { get; set; }
+    [PersistentState] public int CurrentPage { get; set; }
 
-    private const int PageSize = 50;
+    private const int QueryPageSize = 100;
     private IReadOnlyList<MedicalDeviceResult> Devices { get; set; } = [];
     private IReadOnlyList<MedicalDeviceCategoryResult> Categories { get; set; } = [];
-    private int TotalCount { get; set; }
-    private int TotalPages => Math.Max(1, (int)Math.Min(100_000L, ((long)TotalCount + PageSize - 1) / PageSize));
     private bool IsLoading { get; set; }
     private string? Error { get; set; }
     private int _loadVersion;
@@ -130,8 +122,7 @@
 
     protected override Task OnInitializedAsync()
     {
-        SortBy ??= "InventoryNumber";
-        PageNumber = Math.Clamp(PageNumber, 1, 100_000);
+        CurrentPage = Math.Max(0, CurrentPage);
         _refreshTimer = new Timer(_ =>
         {
             _ = InvokeAsync(async () =>
@@ -146,19 +137,6 @@
 
     private async Task InitializeAsync()
     {
-        try
-        {
-            var categories = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(IncludeInactive: true));
-            if (categories.IsSuccess && categories.Value is not null)
-            {
-                Categories = categories.Value.Categories;
-            }
-        }
-        catch (Exception)
-        {
-            Categories = [];
-        }
-
         await LoadAsync();
     }
 
@@ -169,30 +147,49 @@
         Error = null;
         try
         {
-            var result = await Mediator.QueryAsync(new GetMedicalDevicesQuery(
-                SearchText, Status, CategoryId, Location, SortBy, Descending, PageNumber, PageSize));
-            if (_disposed || version != _loadVersion) return;
-            if (result.IsSuccess && result.Value is not null)
+            var devices = new List<MedicalDeviceResult>();
+            var pageNumber = 1;
+            var totalCount = 0;
+            while (true)
             {
-                TotalCount = result.Value.TotalCount;
-                if (PageNumber > TotalPages)
+                var result = await Mediator.QueryAsync(new GetMedicalDevicesQuery(
+                    PageNumber: pageNumber, PageSize: QueryPageSize));
+                if (_disposed || version != _loadVersion) return;
+                if (!result.IsSuccess || result.Value is null)
                 {
-                    PageNumber = TotalPages;
-                    await LoadAsync();
+                    Devices = [];
+                    Error = result.Errors.FirstOrDefault()?.Message ?? "Die Geräteliste konnte nicht geladen werden.";
                     return;
                 }
-                Devices = result.Value.Devices;
+
+                totalCount = result.Value.TotalCount;
+                devices.AddRange(result.Value.Devices);
+                if (devices.Count >= totalCount || result.Value.Devices.Count == 0 || pageNumber >= 100_000)
+                {
+                    break;
+                }
+
+                pageNumber++;
             }
-            else
+
+            Devices = devices;
+
+            var categoriesResult = await Mediator.QueryAsync(new GetMedicalDeviceCategoriesQuery(IncludeInactive: true));
+            if (_disposed || version != _loadVersion) return;
+            if (!categoriesResult.IsSuccess || categoriesResult.Value is null)
             {
-                Devices = [];
-                Error = result.Errors.FirstOrDefault()?.Message ?? "Die Geräteliste konnte nicht geladen werden.";
+                Categories = [];
+                Error = categoriesResult.Errors.FirstOrDefault()?.Message ?? "Die Gerätekategorien konnten nicht geladen werden.";
+                return;
             }
+
+            Categories = categoriesResult.Value.Categories;
         }
         catch (Exception)
         {
             if (_disposed || version != _loadVersion) return;
             Devices = [];
+            Categories = [];
             Error = "Die Geräteliste konnte nicht geladen werden.";
         }
         finally
@@ -201,15 +198,31 @@
         }
     }
 
-    private Task FilterChangedAsync() { PageNumber = 1; return LoadAsync(); }
-    private Task SearchChangedAsync(string value) { SearchText = value; return FilterChangedAsync(); }
-    private Task StatusChangedAsync(DeviceStatus? value) { Status = value; return FilterChangedAsync(); }
-    private Task CategoryChangedAsync(Guid? value) { CategoryId = value; return FilterChangedAsync(); }
-    private Task LocationChangedAsync(string value) { Location = value; return FilterChangedAsync(); }
-    private Task SortChangedAsync(string value) { SortBy = value; return FilterChangedAsync(); }
-    private Task DirectionChangedAsync(bool value) { Descending = value; return FilterChangedAsync(); }
-    private Task PreviousPageAsync() { if (PageNumber > 1) PageNumber--; return LoadAsync(); }
-    private Task NextPageAsync() { if (PageNumber < TotalPages) PageNumber++; return LoadAsync(); }
+    private bool QuickFilter(MedicalDeviceResult device) =>
+        string.IsNullOrWhiteSpace(SearchText)
+        || string.Join(' ', device.InventoryNumber, device.SerialNumber, device.Manufacturer, device.Model,
+                device.Category, device.LocationLabel, StatusLabel(device))
+            .Contains(SearchText.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static string? GetSelectedCategory(FilterContext<MedicalDeviceResult> filter) =>
+        filter.FilterDefinition?.Value as string;
+
+    private static Task ApplyCategoryFilterAsync(FilterContext<MedicalDeviceResult> filter, string? category)
+    {
+        if (filter.FilterDefinition is not FilterDefinition<MedicalDeviceResult> definition)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (string.IsNullOrWhiteSpace(category))
+        {
+            return filter.Actions.ClearFilterAsync(definition);
+        }
+
+        definition.Value = category;
+        definition.FilterFunction = device => device.Category == category;
+        return filter.Actions.ApplyFilterAsync(definition);
+    }
 
     private async Task OpenDetailsDialogAsync(Guid deviceId)
     {

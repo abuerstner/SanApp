@@ -497,6 +497,10 @@ a:hover {
     flex-wrap: wrap;
 }
 
+.medical-devices-grid .mud-table-container {
+    overflow-x: auto;
+}
+
 .management-panel,
 .form-card,
 .detail-card,

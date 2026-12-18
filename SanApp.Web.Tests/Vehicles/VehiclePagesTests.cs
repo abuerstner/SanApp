@@ -169,9 +169,9 @@ public sealed class VehiclePagesTests
 
         mediator.Verify(service => service.SendCommandAsync(
             It.Is<ICommand<OperationResult<VehicleTypeResult>>>(command =>
-                command is UpdateVehicleTypeCommand update
-                && update.ImageContentType == "image/jpeg"
-                && update.ImageData!.SequenceEqual(imageData)),
+                command.GetType() == typeof(UpdateVehicleTypeCommand)
+                && ((UpdateVehicleTypeCommand)command).ImageContentType == "image/jpeg"
+                && ((UpdateVehicleTypeCommand)command).ImageData!.SequenceEqual(imageData)),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
