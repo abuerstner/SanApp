@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Bunit;
 using BunitTestContext = Bunit.BunitContext;
 using Cortex.Mediator;
@@ -15,6 +16,7 @@ using SanApp.Application.MedicalDevices;
 using SanApp.Application.Permissions;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Web.Components.Pages.MedicalDevices;
+using SanApp.Web.Services;
 using MedicalDevicesPage = SanApp.Web.Components.Pages.MedicalDevices.MedicalDevices;
 using Xunit;
 
@@ -364,6 +366,64 @@ public sealed class MedicalDevicePagesTests
         Assert.Contains("Status", grid.Markup);
         Assert.Single(page.FindComponents<MudDataGridPager<MedicalDeviceResult>>());
         Assert.DoesNotContain("Sortieren nach", page.Markup);
+    }
+
+    [Theory]
+    [InlineData("MudDataGrid_Filter", "Filtern")]
+    [InlineData("MudDataGrid_Operator", "Operator")]
+    [InlineData("MudDataGrid_Value", "Wert")]
+    [InlineData("MudDataGrid_FilterValue", "Filterwert")]
+    [InlineData("MudDataGrid_Clear", "Zurücksetzen")]
+    [InlineData("MudDataGrid_Contains", "Enthält")]
+    [InlineData("MudDataGrid_NotContains", "Enthält nicht")]
+    [InlineData("MudDataGrid_IsAfter", "Ist nach")]
+    [InlineData("MudDataGrid_GreaterThanOrEqualSign", "Größer oder gleich")]
+    public void Datagrid_filter_texts_are_localized_in_german(string key, string expected)
+    {
+        var localizer = new GermanMudLocalizer();
+        var interceptor = new DefaultLocalizationInterceptor(
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, localizer)
+        {
+            IgnoreDefaultEnglish = true
+        };
+
+        Assert.Equal(expected, interceptor.Handle(key).Value);
+    }
+
+    [Theory]
+    [InlineData("MudDataGridPager_RowsPerPage", "Zeilen pro Seite:")]
+    [InlineData("MudDataGridPager_InfoFormat", "{0}-{1} von {2}")]
+    [InlineData("MudDataGridPager_AllItems", "Alle")]
+    [InlineData("MudDataGridPager_FirstPage", "Erste Seite")]
+    [InlineData("MudDataGridPager_PreviousPage", "Vorherige Seite")]
+    [InlineData("MudDataGridPager_NextPage", "Nächste Seite")]
+    [InlineData("MudDataGridPager_LastPage", "Letzte Seite")]
+    public void Datagrid_pager_texts_are_localized_in_german(string key, string expected)
+    {
+        var localizer = new GermanMudLocalizer();
+        var interceptor = new DefaultLocalizationInterceptor(
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, localizer)
+        {
+            IgnoreDefaultEnglish = true
+        };
+
+        Assert.Equal(expected, interceptor.Handle(key).Value);
+    }
+
+    [Theory]
+    [InlineData(DeviceStatus.Operational, "Betriebsbereit")]
+    [InlineData(DeviceStatus.DueSoon, "Bald fällig")]
+    [InlineData(DeviceStatus.Overdue, "Überfällig")]
+    [InlineData(DeviceStatus.Defective, "Defekt")]
+    [InlineData(DeviceStatus.Decommissioned, "Ausgemustert")]
+    public void Device_status_filter_values_have_german_display_names(DeviceStatus status, string expected)
+    {
+        var display = typeof(DeviceStatus).GetField(status.ToString())?
+            .GetCustomAttributes(typeof(DisplayAttribute), false)
+            .Cast<DisplayAttribute>()
+            .SingleOrDefault();
+
+        Assert.Equal(expected, display?.GetName());
     }
 
     [Fact]
