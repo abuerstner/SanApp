@@ -73,6 +73,16 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.SlidingExpiration = true;
 });
 builder.Services.AddMudServices();
+builder.Services.AddTransient<MudBlazor.MudLocalizer, GermanMudLocalizer>();
+builder.Services.AddLocalizationInterceptor<MudBlazor.ILocalizationInterceptor>(services =>
+{
+    var loggerFactory = services.GetRequiredService<ILoggerFactory>();
+    var localizer = services.GetRequiredService<MudBlazor.MudLocalizer>();
+    return new MudBlazor.DefaultLocalizationInterceptor(loggerFactory, localizer)
+    {
+        IgnoreDefaultEnglish = true
+    };
+});
 builder.Services.AddScoped<MedicalDeviceChangeNotifier>();
 builder.Services.AddScoped<VehicleChangeNotifier>();
 builder.Services.AddHostedService<MedicalDeviceNotificationBackgroundService>();

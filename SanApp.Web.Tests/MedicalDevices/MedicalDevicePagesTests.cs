@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Bunit;
 using BunitTestContext = Bunit.BunitContext;
 using Cortex.Mediator;
@@ -15,6 +16,7 @@ using SanApp.Application.MedicalDevices;
 using SanApp.Application.Permissions;
 using SanApp.Domain.MedicalDevices;
 using SanApp.Web.Components.Pages.MedicalDevices;
+using SanApp.Web.Services;
 using MedicalDevicesPage = SanApp.Web.Components.Pages.MedicalDevices.MedicalDevices;
 using Xunit;
 
@@ -32,7 +34,7 @@ public sealed class MedicalDevicePagesTests
             Assert.Equal(PermissionCatalog.MedicalDevicesView, ((AuthorizeAttribute)authorization).Policy);
         }
 
-        foreach (var name in new[] { "SearchText", "Status", "CategoryId", "Location", "SortBy", "Descending", "PageNumber" })
+        foreach (var name in new[] { "SearchText", "CurrentPage" })
         {
             Assert.NotNull(typeof(MedicalDevicesPage).GetProperty(name)?.GetCustomAttributes(typeof(PersistentStateAttribute), true).SingleOrDefault());
         }
@@ -52,13 +54,18 @@ public sealed class MedicalDevicePagesTests
         var list = context.Render<MedicalDevicesPage>();
         var details = context.Render<MedicalDeviceDetails>(parameters => parameters.Add(page => page.Id, device.Id));
 
+        var grid = Assert.Single(list.FindComponents<MudDataGrid<MedicalDeviceResult>>());
+        Assert.True(grid.Instance.HorizontalScrollbar);
+        var actionsColumn = Assert.Single(list.FindComponents<TemplateColumn<MedicalDeviceResult>>(),
+            column => column.Instance.Title == "Aktionen");
+        Assert.True(actionsColumn.Instance.StickyRight);
         Assert.Contains("INV-123", list.Markup);
         Assert.Contains("src=\"/pictures/EKG.jpeg\"", list.Markup);
         var row = list.Find("tbody tr");
-        Assert.Null(row.QuerySelector("td[data-label='Bild'] a")?.GetAttribute("href"));
-        Assert.Null(row.QuerySelector("td[data-label='Inventarnummer'] a")?.GetAttribute("href"));
-        Assert.Null(row.QuerySelector("td[data-label='Gerät'] a")?.GetAttribute("href"));
-        Assert.DoesNotContain("Details", row.QuerySelector("td[data-label='Aktionen']")?.TextContent);
+        var links = row.QuerySelectorAll("a");
+        Assert.Equal(3, links.Length);
+        Assert.All(links, link => Assert.Null(link.GetAttribute("href")));
+        Assert.DoesNotContain("Details", row.TextContent);
         Assert.Equal(manage, list.Markup.Contains("Gerät erstellen", StringComparison.Ordinal));
         var actionButtons = list.FindComponents<MudIconButton>();
         var editButtons = actionButtons.Where(button => button.Instance.Icon == Icons.Material.Filled.Edit).ToArray();
@@ -109,7 +116,6 @@ public sealed class MedicalDevicePagesTests
         context.Services.AddSingleton(CreateMediator(device).Object);
 
         var page = context.Render<MedicalDevicesPage>();
-        var statusCell = page.Find("tbody tr td[data-label='Status']");
         var expectedIcon = status switch
         {
             DeviceStatus.Operational => Icons.Material.Filled.CheckCircle,
@@ -124,8 +130,8 @@ public sealed class MedicalDevicePagesTests
 
         Assert.Equal(color, icon.Instance.Color);
         Assert.Equal(tooltipText, tooltip.Instance.Text);
-        Assert.Contains($"aria-label=\"{tooltipText}\"", statusCell.InnerHtml);
-        Assert.DoesNotContain(tooltipText, statusCell.TextContent);
+        Assert.Contains($"aria-label=\"{tooltipText}\"", page.Find("tbody tr").InnerHtml);
+        Assert.DoesNotContain(tooltipText, page.Find("tbody tr").TextContent);
     }
 
     [Fact]
@@ -346,102 +352,171 @@ public sealed class MedicalDevicePagesTests
     }
 
     [Fact]
-    public async Task List_category_filter_select_opens_with_its_page_popover_provider()
+    public async Task Datagrid_exposes_column_filters_and_integrated_paging()
     {
         await using var context = CreateContext();
-        var device = CreateDevice();
-        var mediator = CreateMediator(device);
-        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCategoriesResult>>(
-                It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
-                new MedicalDeviceCategoryResult(CategoryId, "Notfall", true)])));
-        context.Services.AddSingleton(mediator.Object);
+        context.Services.AddSingleton(CreateMediator(CreateDevice()).Object);
 
         var page = context.Render<MedicalDevicesPage>();
-        var categorySelect = page.FindComponent<MudSelect<Guid?>>();
-        await categorySelect.Find(".mud-input-control").TriggerEventAsync("onmousedown", new MouseEventArgs());
+        var grid = page.FindComponent<MudDataGrid<MedicalDeviceResult>>();
 
-        page.WaitForAssertion(() => Assert.Contains("Notfall", page.FindAll(".mud-list-item").Select(item => item.TextContent)));
+        Assert.True(grid.Instance.Filterable);
+        Assert.Contains("Kategorie", grid.Markup);
+        Assert.Contains("Standort / Zuordnung", grid.Markup);
+        Assert.Contains("Status", grid.Markup);
+        Assert.Single(page.FindComponents<MudDataGridPager<MedicalDeviceResult>>());
+        Assert.DoesNotContain("Sortieren nach", page.Markup);
+    }
+
+    [Theory]
+    [InlineData("MudDataGrid_Filter", "Filtern")]
+    [InlineData("MudDataGrid_Operator", "Operator")]
+    [InlineData("MudDataGrid_Value", "Wert")]
+    [InlineData("MudDataGrid_FilterValue", "Filterwert")]
+    [InlineData("MudDataGrid_Clear", "Zurücksetzen")]
+    [InlineData("MudDataGrid_Contains", "Enthält")]
+    [InlineData("MudDataGrid_NotContains", "Enthält nicht")]
+    [InlineData("MudDataGrid_IsAfter", "Ist nach")]
+    [InlineData("MudDataGrid_GreaterThanOrEqualSign", "Größer oder gleich")]
+    public void Datagrid_filter_texts_are_localized_in_german(string key, string expected)
+    {
+        var localizer = new GermanMudLocalizer();
+        var interceptor = new DefaultLocalizationInterceptor(
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, localizer)
+        {
+            IgnoreDefaultEnglish = true
+        };
+
+        Assert.Equal(expected, interceptor.Handle(key).Value);
+    }
+
+    [Theory]
+    [InlineData("MudDataGridPager_RowsPerPage", "Zeilen pro Seite:")]
+    [InlineData("MudDataGridPager_InfoFormat", "{0}-{1} von {2}")]
+    [InlineData("MudDataGridPager_AllItems", "Alle")]
+    [InlineData("MudDataGridPager_FirstPage", "Erste Seite")]
+    [InlineData("MudDataGridPager_PreviousPage", "Vorherige Seite")]
+    [InlineData("MudDataGridPager_NextPage", "Nächste Seite")]
+    [InlineData("MudDataGridPager_LastPage", "Letzte Seite")]
+    public void Datagrid_pager_texts_are_localized_in_german(string key, string expected)
+    {
+        var localizer = new GermanMudLocalizer();
+        var interceptor = new DefaultLocalizationInterceptor(
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, localizer)
+        {
+            IgnoreDefaultEnglish = true
+        };
+
+        Assert.Equal(expected, interceptor.Handle(key).Value);
+    }
+
+    [Theory]
+    [InlineData(DeviceStatus.Operational, "Betriebsbereit")]
+    [InlineData(DeviceStatus.DueSoon, "Bald fällig")]
+    [InlineData(DeviceStatus.Overdue, "Überfällig")]
+    [InlineData(DeviceStatus.Defective, "Defekt")]
+    [InlineData(DeviceStatus.Decommissioned, "Ausgemustert")]
+    public void Device_status_filter_values_have_german_display_names(DeviceStatus status, string expected)
+    {
+        var display = typeof(DeviceStatus).GetField(status.ToString())?
+            .GetCustomAttributes(typeof(DisplayAttribute), false)
+            .Cast<DisplayAttribute>()
+            .SingleOrDefault();
+
+        Assert.Equal(expected, display?.GetName());
     }
 
     [Fact]
-    public async Task List_passes_filters_sorting_and_paging_to_query_and_resets_page()
+    public async Task Datagrid_uses_category_dropdown_filter_and_loads_all_categories()
+    {
+        await using var context = CreateContext();
+        var mediator = CreateMediator(CreateDevice());
+        GetMedicalDeviceCategoriesQuery? categoryQuery = null;
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCategoriesResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
+            .Returns((IQuery<OperationResult<MedicalDeviceCategoriesResult>> query, CancellationToken _) =>
+            {
+                categoryQuery = Assert.IsType<GetMedicalDeviceCategoriesQuery>(query);
+                return Task.FromResult(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
+                    new MedicalDeviceCategoryResult(CategoryId, "Notfall", true),
+                    new MedicalDeviceCategoryResult(Guid.NewGuid(), "Altbestand", false)])));
+            });
+        context.Services.AddSingleton(mediator.Object);
+
+        var page = context.Render<MedicalDevicesPage>();
+        var grid = page.FindComponent<MudDataGrid<MedicalDeviceResult>>();
+        var categoryColumn = Assert.Single(page.FindComponents<PropertyColumn<MedicalDeviceResult, string>>(),
+            column => column.Instance.Title == "Kategorie");
+
+        Assert.Equal(DataGridFilterMode.ColumnFilterMenu, grid.Instance.FilterMode);
+        Assert.NotNull(categoryColumn.Instance.FilterTemplate);
+        Assert.NotNull(categoryQuery);
+        Assert.True(categoryQuery.IncludeInactive);
+    }
+
+    [Fact]
+    public async Task Datagrid_quick_filter_and_page_controls_replace_external_search_and_filters()
     {
         await using var context = CreateContext();
         var device = CreateDevice();
         var queries = new List<GetMedicalDevicesQuery>();
-        var mediator = CreateMediator(device, queries);
-        context.Services.AddSingleton(mediator.Object);
+        context.Services.AddSingleton(CreateMediator(device, queries).Object);
         var page = context.Render<MedicalDevicesPage>();
 
-        await page.FindAll("button").Single(button => button.TextContent.Contains("Weiter", StringComparison.Ordinal)).ClickAsync();
-        Assert.Equal(2, queries.Last().PageNumber);
-        var fields = page.FindComponents<MudTextField<string>>();
-        await page.InvokeAsync(() => fields.Single(field => field.Instance.Label == "Suche").Instance.ValueChanged.InvokeAsync("Defi"));
-        await page.InvokeAsync(() => page.FindComponent<MudSelect<Guid?>>().Instance.ValueChanged.InvokeAsync(CategoryId));
-        await page.InvokeAsync(() => fields.Single(field => field.Instance.Label == "Standort / Zuordnung").Instance.ValueChanged.InvokeAsync("Lager"));
-        await page.InvokeAsync(() => page.FindComponent<MudSelect<DeviceStatus?>>().Instance.ValueChanged.InvokeAsync(DeviceStatus.Overdue));
-        await page.InvokeAsync(() => page.FindComponent<MudSelect<string>>().Instance.ValueChanged.InvokeAsync("DueDate"));
-        await page.InvokeAsync(() => page.FindComponent<MudSwitch<bool>>().Instance.ValueChanged.InvokeAsync(true));
+        var grid = page.FindComponent<MudDataGrid<MedicalDeviceResult>>();
+        Assert.True(grid.Instance.QuickFilter!(device));
+        var search = page.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Suche");
+        await page.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("not-found"));
 
-        var query = queries.Last();
-        Assert.Equal("Defi", query.SearchText);
-        Assert.Equal(CategoryId, query.CategoryId);
-        Assert.Equal("Lager", query.Location);
-        Assert.Equal(DeviceStatus.Overdue, query.Status);
-        Assert.Equal("DueDate", query.SortBy);
-        Assert.True(query.Descending);
-        Assert.Equal(1, query.PageNumber);
-        Assert.Equal(50, query.PageSize);
+        Assert.False(grid.Instance.QuickFilter!(device));
+        Assert.Single(queries);
+        Assert.Null(queries[0].SearchText);
+        Assert.Null(queries[0].Status);
+        Assert.Null(queries[0].CategoryId);
+        Assert.Null(queries[0].Location);
+        Assert.Null(queries[0].SortBy);
+        Assert.Equal(1, queries[0].PageNumber);
+        Assert.Equal(100, queries[0].PageSize);
+        Assert.DoesNotContain("Status</label>", page.Markup);
+        Assert.DoesNotContain("Kategorie</label>", page.Markup);
+        Assert.DoesNotContain("Standort / Zuordnung</label>", page.Markup);
     }
 
     [Fact]
-    public async Task List_discards_older_query_results_after_filter_changes()
+    public async Task Restored_search_text_filters_the_datagrid_locally()
     {
         await using var context = CreateContext();
-        var oldResult = new TaskCompletionSource<OperationResult<MedicalDeviceListResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var mediator = new Mock<IMediator>();
-        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceListResult>>(It.IsAny<IQuery<OperationResult<MedicalDeviceListResult>>>(), It.IsAny<CancellationToken>()))
-            .Returns((IQuery<OperationResult<MedicalDeviceListResult>> query, CancellationToken _) =>
-            {
-                var request = Assert.IsType<GetMedicalDevicesQuery>(query);
-                if (request.SearchText == "alt") return oldResult.Task;
-                var device = CreateDevice() with { InventoryNumber = request.SearchText == "neu" ? "NEU" : "START" };
-                return Task.FromResult(OperationResult<MedicalDeviceListResult>.Success(new([device], 1, 1, 50)));
-            });
-        context.Services.AddSingleton(mediator.Object);
+        var device = CreateDevice();
+        context.Services.AddSingleton(CreateMediator(device).Object);
         var page = context.Render<MedicalDevicesPage>();
         var search = page.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Suche");
-        Task? pending = null;
 
-        await page.InvokeAsync(() => { pending = search.Instance.ValueChanged.InvokeAsync("alt"); });
-        await page.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("neu"));
-        Assert.Contains("NEU", page.Markup);
-        var outdatedDevice = CreateDevice() with { InventoryNumber = "ALT" };
-        oldResult.SetResult(OperationResult<MedicalDeviceListResult>.Success(new([outdatedDevice], 1, 1, 50)));
-        await pending!;
+        await page.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("INV-123"));
+        Assert.Contains("INV-123", page.Markup);
+        await page.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("other"));
 
-        Assert.Contains("NEU", page.Markup);
-        Assert.DoesNotContain("ALT", page.Markup);
+        Assert.DoesNotContain("INV-123", page.Markup);
     }
 
     [Fact]
-    public async Task Restored_filter_values_are_used_for_the_first_query()
+    public async Task Restored_search_is_applied_locally_after_the_unfiltered_initial_query()
     {
         await using var context = CreateContext();
         var queries = new List<GetMedicalDevicesQuery>();
         context.Services.AddSingleton(CreateMediator(CreateDevice(), queries).Object);
 
-        context.Render<RestoredMedicalDevicesPage>();
+        var page = context.Render<RestoredMedicalDevicesPage>();
 
         var query = Assert.Single(queries);
-        Assert.Equal("Defi", query.SearchText);
-        Assert.Equal(DeviceStatus.DueSoon, query.Status);
-        Assert.Equal(CategoryId, query.CategoryId);
-        Assert.Equal("Lager", query.Location);
-        Assert.Equal("Category", query.SortBy);
-        Assert.True(query.Descending);
-        Assert.Equal(2, query.PageNumber);
+        var grid = page.FindComponent<MudDataGrid<MedicalDeviceResult>>();
+        Assert.True(grid.Instance.QuickFilter!(CreateDevice()));
+        Assert.Null(query.SearchText);
+        Assert.Null(query.Status);
+        Assert.Null(query.CategoryId);
+        Assert.Null(query.Location);
+        Assert.Null(query.SortBy);
+        Assert.Equal(1, query.PageNumber);
+        Assert.Equal(100, query.PageSize);
     }
 
     [Fact]
@@ -564,8 +639,12 @@ public sealed class MedicalDevicePagesTests
             {
                 var request = Assert.IsType<GetMedicalDevicesQuery>(query);
                 queries?.Add(request);
-                return Task.FromResult(OperationResult<MedicalDeviceListResult>.Success(new([device], 101, request.PageNumber, request.PageSize)));
+                return Task.FromResult(OperationResult<MedicalDeviceListResult>.Success(new([device], 1, request.PageNumber, request.PageSize)));
             });
+        mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceCategoriesResult>>(
+                It.IsAny<IQuery<OperationResult<MedicalDeviceCategoriesResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<MedicalDeviceCategoriesResult>.Success(new([
+                new MedicalDeviceCategoryResult(CategoryId, "Notfall", true)])));
         mediator.Setup(service => service.SendQueryAsync<OperationResult<MedicalDeviceResult>>(It.IsAny<IQuery<OperationResult<MedicalDeviceResult>>>(), It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(OperationResult<MedicalDeviceResult>.Success(device)));
         mediator.Setup(service => service.SendCommandAsync(It.IsAny<ICommand<OperationResult>>(), It.IsAny<CancellationToken>()))
@@ -587,12 +666,6 @@ public sealed class MedicalDevicePagesTests
         public RestoredMedicalDevicesPage()
         {
             SearchText = "Defi";
-            Status = DeviceStatus.DueSoon;
-            CategoryId = MedicalDevicePagesTests.CategoryId;
-            Location = "Lager";
-            SortBy = "Category";
-            Descending = true;
-            PageNumber = 2;
         }
     }
 
