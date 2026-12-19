@@ -91,6 +91,56 @@ public sealed class VehicleManagementTests
     }
 
     [Fact]
+    public async Task Record_trip_requires_manage_permission_and_updates_vehicle_history()
+    {
+        var type = VehicleType.CreateDefaultTypes().First();
+        var vehicle = CreateVehicle(type, "B-1000");
+        var handler = new RecordVehicleTripCommandHandler(
+            CreateAuthorization(PermissionCatalog.VehiclesManage).Object,
+            CreateVehicleRepository(vehicle).Object,
+            CreateUnitOfWork().Object,
+            CreateVehicleSynchronizer());
+        var command = new RecordVehicleTripCommand(
+            vehicle.Id.Value,
+            new DateTime(2026, 12, 15, 8, 0, 0),
+            new DateTime(2026, 12, 15, 9, 0, 0),
+            10_100,
+            "Max Mustermann",
+            "Patiententransport");
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(result.Value);
+        Assert.Equal("Max Mustermann", result.Value.Driver);
+        Assert.Single(vehicle.TripRecords);
+        Assert.Equal(10_100, vehicle.CurrentMileage);
+    }
+
+    [Fact]
+    public async Task Record_trip_is_forbidden_without_vehicle_manage_permission()
+    {
+        var vehicle = CreateVehicle(VehicleType.CreateDefaultTypes().First(), "B-1000");
+        var handler = new RecordVehicleTripCommandHandler(
+            CreateAuthorization(PermissionCatalog.VehiclesView).Object,
+            CreateVehicleRepository(vehicle).Object,
+            CreateUnitOfWork().Object,
+            CreateVehicleSynchronizer());
+
+        var result = await handler.Handle(new RecordVehicleTripCommand(
+            vehicle.Id.Value,
+            new DateTime(2026, 12, 15, 8, 0, 0),
+            new DateTime(2026, 12, 15, 9, 0, 0),
+            10_100,
+            "Max Mustermann",
+            "Patiententransport"), CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Empty(vehicle.TripRecords);
+        Assert.Equal(1_000, vehicle.CurrentMileage);
+    }
+
+    [Fact]
     public async Task Create_requires_manage_permission_and_does_not_add_vehicle_when_forbidden()
     {
         var type = CreateVehicleType();
@@ -373,6 +423,8 @@ public sealed class VehicleManagementTests
         Assert.False(new CreateVehicleCommandValidator().Validate(CreateCommand(Guid.Empty)).IsValid);
         Assert.False(new RecordVehicleMaintenanceCommandValidator().Validate(new RecordVehicleMaintenanceCommand(
             Guid.NewGuid(), VehicleMaintenanceType.Maintenance, Today, "Werkstatt", 10, "Abgeschlossen", Today)).IsValid);
+        Assert.False(new RecordVehicleTripCommandValidator().Validate(new RecordVehicleTripCommand(
+            Guid.NewGuid(), Today.ToDateTime(TimeOnly.MinValue), Today.ToDateTime(TimeOnly.MinValue), -1, "", "")).IsValid);
         Assert.False(new UpdateVehicleWarningSettingsCommandValidator()
             .Validate(new UpdateVehicleWarningSettingsCommand(-1)).IsValid);
         Assert.False(new GetVehiclesQueryValidator().Validate(new GetVehiclesQuery(PageNumber: 0)).IsValid);

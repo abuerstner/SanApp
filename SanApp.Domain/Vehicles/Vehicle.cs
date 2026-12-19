@@ -7,6 +7,7 @@ public sealed class Vehicle : AggregateRoot
 {
     private readonly List<VehicleMaintenanceRecord> _maintenanceRecords = [];
     private readonly List<VehicleMileageEntry> _mileageReadings = [];
+    private readonly List<VehicleTripRecord> _tripRecords = [];
 
     private Vehicle()
     {
@@ -84,6 +85,9 @@ public sealed class Vehicle : AggregateRoot
 
     public IReadOnlyCollection<VehicleMileageEntry> MileageReadings =>
         _mileageReadings.OrderBy(reading => reading.RecordedDate).ThenBy(reading => reading.Id).ToArray();
+
+    public IReadOnlyCollection<VehicleTripRecord> TripRecords =>
+        _tripRecords.OrderBy(record => record.StartedAt).ThenBy(record => record.Id).ToArray();
 
     [NotMapped]
     public bool IsOperational => Status is VehicleStatus.Operational or VehicleStatus.ConditionallyOperational;
@@ -247,6 +251,44 @@ public sealed class Vehicle : AggregateRoot
 
         entry = new VehicleMileageEntry(Guid.NewGuid(), Id, recordedDate, mileage);
         _mileageReadings.Add(entry);
+        UpdateCurrentMileage();
+        return true;
+    }
+
+    public bool TryRecordTrip(
+        DateTime startedAt,
+        DateTime endedAt,
+        int endMileage,
+        string? driver,
+        string? reason,
+        out VehicleTripRecord? record)
+    {
+        record = null;
+        if (IsDecommissioned
+            || endedAt <= startedAt
+            || !IsValidText(driver, 200)
+            || !IsValidText(reason, 1000)
+            || _tripRecords.Any(existing => startedAt < existing.EndedAt && endedAt > existing.StartedAt))
+        {
+            return false;
+        }
+
+        var endedDate = DateOnly.FromDateTime(endedAt);
+        if (!IsMileageChronological(endedDate, endMileage))
+        {
+            return false;
+        }
+
+        record = new VehicleTripRecord(
+            Guid.NewGuid(),
+            Id,
+            DateTime.SpecifyKind(startedAt, DateTimeKind.Unspecified),
+            DateTime.SpecifyKind(endedAt, DateTimeKind.Unspecified),
+            endMileage,
+            driver!.Trim(),
+            reason!.Trim());
+        _tripRecords.Add(record);
+        _mileageReadings.Add(new VehicleMileageEntry(Guid.NewGuid(), Id, endedDate, endMileage));
         UpdateCurrentMileage();
         return true;
     }

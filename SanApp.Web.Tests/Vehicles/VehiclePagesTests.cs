@@ -50,8 +50,44 @@ public sealed class VehiclePagesTests
         context.Services.AddSingleton(CreateMediator().Object);
 
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+        page.Instance.ActiveTabIndex = 2;
+        page.Render();
 
         Assert.Single(page.FindComponents<MudPopoverProvider>());
+        Assert.Contains("Fahrtenbuch", page.Markup);
+        Assert.Contains("Fahrt erfassen", page.Markup);
+    }
+
+    [Fact]
+    public async Task Vehicle_details_can_submit_a_trip_log_entry()
+    {
+        await using var context = CreateContext(manage: true);
+        var mediator = CreateMediator();
+        context.Services.AddSingleton(mediator.Object);
+        var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+        page.Instance.ActiveTabIndex = 2;
+        page.Instance.ShowTripForm = true;
+        page.Instance.TripForm = new VehicleDetails.TripFormModel
+        {
+            StartedAt = new DateTime(2026, 12, 15, 8, 0, 0),
+            EndedAt = new DateTime(2026, 12, 15, 9, 0, 0),
+            EndMileage = 12_350,
+            Driver = "Max Mustermann",
+            Reason = "Patiententransport"
+        };
+        page.Render();
+
+        await ClickAsync(page, "Fahrt speichern");
+
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<VehicleTripResult>>>(command =>
+                command.GetType() == typeof(RecordVehicleTripCommand)
+                && ((RecordVehicleTripCommand)command).VehicleId == VehicleId
+                && ((RecordVehicleTripCommand)command).EndMileage == 12_350
+                && ((RecordVehicleTripCommand)command).Driver == "Max Mustermann"
+                && ((RecordVehicleTripCommand)command).Reason == "Patiententransport"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Contains("Die Fahrt wurde im Fahrtenbuch gespeichert.", page.Markup);
     }
 
     [Fact]
@@ -226,7 +262,7 @@ public sealed class VehiclePagesTests
         context.Services.AddSingleton(mediator.Object);
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
 
-        page.Instance.ActiveTabIndex = 2;
+        page.Instance.ActiveTabIndex = 3;
         page.Render();
         await ClickAsync(page, "Gerät zuweisen oder umhängen");
         page.Instance.SelectedMedicalDeviceId = device.Id;
@@ -283,6 +319,7 @@ public sealed class VehiclePagesTests
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.PendingActionValue));
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.MaintenanceForm));
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.MileageForm));
+        AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.TripForm));
         AssertPersistentState(typeof(VehicleWarningSettings), nameof(VehicleWarningSettings.WarningMonths));
         var form = new VehicleDetails.MaintenanceFormModel { Workshop = "Entwurf", Type = VehicleMaintenanceType.Repair };
         var serialized = System.Text.Json.JsonSerializer.Serialize(form);
@@ -317,7 +354,7 @@ public sealed class VehiclePagesTests
     {
         var mediator = new Mock<IMediator>();
         var vehicle = CreateVehicleResult();
-        var detail = new VehicleDetailResult(vehicle, [], [], []);
+        var detail = new VehicleDetailResult(vehicle, [], [], [], []);
         var types = new[] { new VehicleTypeResult(VehicleTypeId, "RTW", true, "/pictures/RTW.jpeg") };
         mediator.Setup(service => service.SendQueryAsync<OperationResult<IReadOnlyList<VehicleTypeResult>>>(
                 It.IsAny<IQuery<OperationResult<IReadOnlyList<VehicleTypeResult>>>>(), It.IsAny<CancellationToken>()))
@@ -362,6 +399,11 @@ public sealed class VehiclePagesTests
             .ReturnsAsync(OperationResult<VehicleMaintenanceResult>.Success(new VehicleMaintenanceResult(
                 Guid.NewGuid(), VehicleMaintenanceType.TechnicalInspection, new DateOnly(2026, 12, 15),
                 "Prüfstelle Nord", 12345, "Bestanden", new DateOnly(2028, 12, 15))));
+        mediator.Setup(service => service.SendCommandAsync(
+                It.IsAny<ICommand<OperationResult<VehicleTripResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<VehicleTripResult>.Success(new VehicleTripResult(
+                Guid.NewGuid(), new DateTime(2026, 12, 15, 8, 0, 0), new DateTime(2026, 12, 15, 9, 0, 0),
+                12_350, "Max Mustermann", "Patiententransport")));
         mediator.Setup(service => service.SendCommandAsync(
                 It.IsAny<ICommand<OperationResult<VehicleWarningSettingsResult>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<VehicleWarningSettingsResult>.Success(new VehicleWarningSettingsResult(warningMonths)));

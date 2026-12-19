@@ -124,10 +124,12 @@ public sealed class PersistenceModelTests
         var vehicle = context.Model.FindEntityType(typeof(Vehicle));
         var maintenanceRecord = context.Model.FindEntityType(typeof(VehicleMaintenanceRecord));
         var mileageEntry = context.Model.FindEntityType(typeof(VehicleMileageEntry));
+        var tripRecord = context.Model.FindEntityType(typeof(VehicleTripRecord));
         var designModel = context.GetService<IDesignTimeModel>().Model;
         var vehicleWithConstraints = designModel.FindEntityType(typeof(Vehicle));
         var maintenanceWithConstraints = designModel.FindEntityType(typeof(VehicleMaintenanceRecord));
         var mileageWithConstraints = designModel.FindEntityType(typeof(VehicleMileageEntry));
+        var tripWithConstraints = designModel.FindEntityType(typeof(VehicleTripRecord));
         var settings = designModel.FindEntityType(typeof(VehicleSettings));
 
         Assert.NotNull(vehicle);
@@ -135,9 +137,17 @@ public sealed class PersistenceModelTests
             index.IsUnique && index.Properties.Any(property => property.Name == nameof(Vehicle.NormalizedLicensePlate)));
         Assert.NotNull(maintenanceRecord);
         Assert.NotNull(mileageEntry);
+        Assert.NotNull(tripRecord);
+        Assert.Equal(
+            "timestamp without time zone",
+            tripRecord.FindProperty(nameof(VehicleTripRecord.StartedAt))!.GetColumnType());
+        Assert.Equal(
+            "timestamp without time zone",
+            tripRecord.FindProperty(nameof(VehicleTripRecord.EndedAt))!.GetColumnType());
         Assert.NotNull(vehicleWithConstraints);
         Assert.NotNull(maintenanceWithConstraints);
         Assert.NotNull(mileageWithConstraints);
+        Assert.NotNull(tripWithConstraints);
         Assert.NotNull(settings);
         Assert.Contains(vehicleWithConstraints.GetCheckConstraints(), constraint =>
             constraint.Name == "CK_Vehicles_CurrentMileage_NonNegative");
@@ -145,12 +155,17 @@ public sealed class PersistenceModelTests
             constraint.Name == "CK_VehicleMaintenanceRecords_MileageAtRecord_NonNegative");
         Assert.Contains(mileageWithConstraints.GetCheckConstraints(), constraint =>
             constraint.Name == "CK_VehicleMileageEntries_Mileage_NonNegative");
+        Assert.Contains(tripWithConstraints.GetCheckConstraints(), constraint =>
+            constraint.Name == "CK_VehicleTripRecords_EndMileage_NonNegative");
+        Assert.Contains(tripWithConstraints.GetCheckConstraints(), constraint =>
+            constraint.Name == "CK_VehicleTripRecords_EndAfterStart");
         Assert.Contains(settings.GetCheckConstraints(), constraint => constraint.Name == "CK_VehicleSettings_Singleton");
         Assert.Contains(vehicle.GetForeignKeys(), foreignKey =>
             foreignKey.PrincipalEntityType.ClrType == typeof(VehicleType)
             && foreignKey.DeleteBehavior == DeleteBehavior.Restrict);
         Assert.Contains(maintenanceRecord.GetForeignKeys(), foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.Cascade);
         Assert.Contains(mileageEntry.GetForeignKeys(), foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.Cascade);
+        Assert.Contains(tripRecord.GetForeignKeys(), foreignKey => foreignKey.DeleteBehavior == DeleteBehavior.Cascade);
     }
 
     [Fact]
@@ -194,7 +209,7 @@ public sealed class PersistenceModelTests
     }
 
     [Fact]
-    public async Task Database_persists_vehicle_maintenance_and_mileage_histories()
+    public async Task Database_persists_vehicle_maintenance_mileage_and_trip_histories()
     {
         await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -221,6 +236,13 @@ public sealed class PersistenceModelTests
             currentDate,
             out _,
             out _));
+        Assert.True(vehicle.TryRecordTrip(
+            currentDate.ToDateTime(new TimeOnly(8, 0)),
+            currentDate.ToDateTime(new TimeOnly(9, 0)),
+            1025,
+            "Max Mustermann",
+            "Patiententransport",
+            out _));
         context.Vehicles.Add(vehicle);
         await context.SaveChangesAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
         var vehicleId = vehicle.Id;
@@ -229,12 +251,16 @@ public sealed class PersistenceModelTests
         var savedVehicle = await context.Vehicles
             .Include(item => item.MaintenanceRecords)
             .Include(item => item.MileageReadings)
+            .Include(item => item.TripRecords)
             .SingleAsync(item => item.Id == vehicleId, TestContext.Current.CancellationToken)
             .ConfigureAwait(true);
 
         Assert.Single(savedVehicle.MaintenanceRecords);
-        Assert.Equal(2, savedVehicle.MileageReadings.Count);
-        Assert.Equal(1000, savedVehicle.CurrentMileage);
+        Assert.Equal(3, savedVehicle.MileageReadings.Count);
+        Assert.Equal(1025, savedVehicle.CurrentMileage);
+        var savedTrip = Assert.Single(savedVehicle.TripRecords);
+        Assert.Equal("Max Mustermann", savedTrip.Driver);
+        Assert.Equal("Patiententransport", savedTrip.Reason);
         Assert.Equal(currentDate.AddMonths(6), savedVehicle.NextMaintenanceDueDate);
         Assert.Equal(imageData, savedVehicle.ImageData);
     }

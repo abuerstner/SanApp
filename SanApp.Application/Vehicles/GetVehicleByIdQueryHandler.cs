@@ -39,6 +39,7 @@ public sealed class GetVehicleByIdQueryHandler(
                 VehicleResult.From(vehicle),
                 vehicle.MaintenanceRecords.Select(VehicleMaintenanceResult.From).ToArray(),
                 vehicle.MileageReadings.Select(VehicleMileageResult.From).ToArray(),
+                vehicle.TripRecords.Select(VehicleTripResult.From).ToArray(),
                 devices.Select(MedicalDeviceResult.From).ToArray());
             return OperationResult.Success();
         }, cancellationToken).ConfigureAwait(false);

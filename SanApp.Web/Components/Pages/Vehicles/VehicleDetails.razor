@@ -135,6 +135,50 @@
                         </MudTable>
                     </MudStack>
                 </MudTabPanel>
+                <MudTabPanel Text="Fahrtenbuch">
+                    <MudStack Spacing="2" Class="pa-3">
+                        <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
+                            <Authorized>
+                                @if (!Vehicle.IsDecommissioned)
+                                {
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenTripForm">Fahrt erfassen</MudButton>
+                                }
+                            </Authorized>
+                        </AuthorizeView>
+                        @if (ShowTripForm && TripForm is not null)
+                        {
+                            <MudPaper Class="form-card pa-4">
+                                <MudStack Spacing="2">
+                                    <label for="trip-started-at">Fahrtbeginn</label>
+                                    <InputDate id="trip-started-at" Type="InputDateType.DateTimeLocal" @bind-Value="TripForm.StartedAt" />
+                                    <label for="trip-ended-at">Fahrtende</label>
+                                    <InputDate id="trip-ended-at" Type="InputDateType.DateTimeLocal" @bind-Value="TripForm.EndedAt" />
+                                    <MudNumericField T="int?" Label="Endkilometerstand" @bind-Value="TripForm.EndMileage" Required="true" />
+                                    <MudTextField T="string" Label="Fahrer" @bind-Value="TripForm.Driver" Required="true" MaxLength="200" />
+                                    <MudTextField T="string" Label="Fahrtgrund" @bind-Value="TripForm.Reason" Required="true" MaxLength="1000" />
+                                    <MudStack Row="true" Spacing="2">
+                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsExecuting" OnClick="SaveTripAsync">Fahrt speichern</MudButton>
+                                        <MudButton Disabled="@IsExecuting" OnClick="CancelTripForm">Abbrechen</MudButton>
+                                    </MudStack>
+                                </MudStack>
+                            </MudPaper>
+                        }
+                        <MudTable T="VehicleTripResult" Items="@Details.TripRecords" Dense="true" Hover="true">
+                            <HeaderContent>
+                                <MudTh>Fahrtbeginn</MudTh><MudTh>Fahrtende</MudTh><MudTh>Endkilometerstand</MudTh>
+                                <MudTh>Fahrer</MudTh><MudTh>Fahrtgrund</MudTh>
+                            </HeaderContent>
+                            <RowTemplate Context="trip">
+                                <MudTd DataLabel="Fahrtbeginn">@FormatDateTime(trip.StartedAt)</MudTd>
+                                <MudTd DataLabel="Fahrtende">@FormatDateTime(trip.EndedAt)</MudTd>
+                                <MudTd DataLabel="Endkilometerstand">@trip.EndMileage.ToString("N0", GermanCulture) km</MudTd>
+                                <MudTd DataLabel="Fahrer">@trip.Driver</MudTd>
+                                <MudTd DataLabel="Fahrtgrund">@trip.Reason</MudTd>
+                            </RowTemplate>
+                            <NoRecordsContent><MudText>Es wurden noch keine Fahrten erfasst.</MudText></NoRecordsContent>
+                        </MudTable>
+                    </MudStack>
+                </MudTabPanel>
                 <MudTabPanel Text="Verlastete Geräte">
                     <MudStack Spacing="2" Class="pa-3">
                         <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
@@ -266,6 +310,12 @@
 
     [PersistentState]
     public MileageFormModel? MileageForm { get; set; }
+
+    [PersistentState]
+    public bool ShowTripForm { get; set; }
+
+    [PersistentState]
+    public TripFormModel? TripForm { get; set; }
 
     [PersistentState]
     public bool ShowDeviceAssignment { get; set; }
@@ -430,6 +480,69 @@
     {
         ShowMileageForm = false;
         MileageForm = null;
+    }
+
+    private void OpenTripForm()
+    {
+        if (Vehicle is null || Vehicle.IsDecommissioned) return;
+        var endedAt = DateTime.Now;
+        TripForm = new TripFormModel
+        {
+            StartedAt = endedAt.AddHours(-1),
+            EndedAt = endedAt,
+            EndMileage = Vehicle.CurrentMileage
+        };
+        ShowTripForm = true;
+        Feedback = null;
+    }
+
+    private void CancelTripForm()
+    {
+        ShowTripForm = false;
+        TripForm = null;
+    }
+
+    private async Task SaveTripAsync()
+    {
+        if (Vehicle is null || TripForm is null || IsExecuting) return;
+        if (TripForm.StartedAt is not DateTime startedAt
+            || TripForm.EndedAt is not DateTime endedAt
+            || TripForm.EndMileage is not int endMileage
+            || string.IsNullOrWhiteSpace(TripForm.Driver)
+            || string.IsNullOrWhiteSpace(TripForm.Reason))
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Geben Sie Fahrtbeginn, Fahrtende, Endkilometerstand, Fahrer und Fahrtgrund ein.";
+            return;
+        }
+
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new RecordVehicleTripCommand(
+                Vehicle.Id, startedAt, endedAt, endMileage, TripForm.Driver, TripForm.Reason));
+            if (!result.IsSuccess)
+            {
+                FeedbackSeverity = Severity.Error;
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            CancelTripForm();
+            await LoadAsync();
+            NotifyVehicleChanged();
+            FeedbackSeverity = Severity.Success;
+            Feedback = "Die Fahrt wurde im Fahrtenbuch gespeichert.";
+        }
+        catch (Exception)
+        {
+            FeedbackSeverity = Severity.Error;
+            Feedback = "Die Fahrt konnte nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
     }
 
     private async Task SaveMileageAsync()
@@ -652,6 +765,8 @@
 
     private static string FormatDate(DateOnly date) => date.ToString("dd.MM.yyyy", GermanCulture);
 
+    private static string FormatDateTime(DateTime dateTime) => dateTime.ToString("dd.MM.yyyy HH:mm", GermanCulture);
+
     private static string MaintenanceTypeText(VehicleMaintenanceType type) => type switch
     {
         VehicleMaintenanceType.Maintenance => "Regelwartung",
@@ -709,5 +824,14 @@
     {
         public DateTime? RecordedDate { get; set; }
         public int? Mileage { get; set; }
+    }
+
+    public sealed class TripFormModel
+    {
+        public DateTime? StartedAt { get; set; }
+        public DateTime? EndedAt { get; set; }
+        public int? EndMileage { get; set; }
+        public string Driver { get; set; } = string.Empty;
+        public string Reason { get; set; } = string.Empty;
     }
 }

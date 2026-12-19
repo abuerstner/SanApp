@@ -56,5 +56,10 @@ public sealed class VehicleConfiguration : IEntityTypeConfiguration<Vehicle>
             .HasForeignKey(reading => reading.VehicleId)
             .OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(vehicle => vehicle.MileageReadings).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.HasMany(vehicle => vehicle.TripRecords)
+            .WithOne()
+            .HasForeignKey(record => record.VehicleId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.Navigation(vehicle => vehicle.TripRecords).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
