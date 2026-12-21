@@ -16,6 +16,8 @@ public sealed class UpdateVehicleCommandValidator : AbstractValidator<UpdateVehi
         RuleFor(command => command.Model).NotEmpty().MaximumLength(150);
         RuleFor(command => command.YearOfManufactureOrRegistration).GreaterThanOrEqualTo(1886)
             .WithMessage("Das Baujahr oder Erstzulassungsjahr ist ungültig.");
+        RuleFor(command => command.CurrentMileage).Must(currentMileage => currentMileage is null or >= 0)
+            .WithMessage("Der Kilometerstand darf nicht negativ sein.");
         RuleFor(command => command).Must(command =>
                 ImageUpload.IsOptionalValid(command.ImageData, command.ImageContentType)
                 && (!command.RemoveImage || command.ImageData is null))

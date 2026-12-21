@@ -38,7 +38,6 @@ public sealed class GetVehicleByIdQueryHandler(
             result = new VehicleDetailResult(
                 VehicleResult.From(vehicle),
                 vehicle.MaintenanceRecords.Select(VehicleMaintenanceResult.From).ToArray(),
-                vehicle.MileageReadings.Select(VehicleMileageResult.From).ToArray(),
                 vehicle.TripRecords.Select(VehicleTripResult.From).ToArray(),
                 devices.Select(MedicalDeviceResult.From).ToArray());
             return OperationResult.Success();

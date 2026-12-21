@@ -98,50 +98,16 @@
                         <MudTable T="VehicleMaintenanceResult" Items="@Details.MaintenanceRecords" Dense="true" Hover="true">
                             <HeaderContent>
                                 <MudTh>Datum</MudTh><MudTh>Art</MudTh><MudTh>Werkstatt</MudTh>
-                                <MudTh>Kilometerstand</MudTh><MudTh>Ergebnis / Bemerkungen</MudTh><MudTh>Nächste Fälligkeit</MudTh>
+                                <MudTh>Ergebnis / Bemerkungen</MudTh><MudTh>Nächste Fälligkeit</MudTh>
                             </HeaderContent>
                             <RowTemplate Context="record">
                                 <MudTd DataLabel="Datum">@FormatDate(record.PerformedDate)</MudTd>
                                 <MudTd DataLabel="Art">@MaintenanceTypeText(record.Type)</MudTd>
                                 <MudTd DataLabel="Werkstatt">@record.Workshop</MudTd>
-                                <MudTd DataLabel="Kilometerstand">@record.MileageAtRecord.ToString("N0", GermanCulture) km</MudTd>
                                 <MudTd DataLabel="Ergebnis / Bemerkungen">@record.OutcomeAndNotes</MudTd>
                                 <MudTd DataLabel="Nächste Fälligkeit">@FormatDate(record.NextDueDate)</MudTd>
                             </RowTemplate>
                             <NoRecordsContent><MudText>Es wurden noch keine Wartungs- oder Prüfeinträge erfasst.</MudText></NoRecordsContent>
-                        </MudTable>
-                    </MudStack>
-                </MudTabPanel>
-                <MudTabPanel Text="Kilometerstände">
-                    <MudStack Spacing="2" Class="pa-3">
-                        <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
-                            <Authorized>
-                                @if (!Vehicle.IsDecommissioned)
-                                {
-                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenMileageForm">Kilometerstand erfassen</MudButton>
-                                }
-                            </Authorized>
-                        </AuthorizeView>
-                        @if (ShowMileageForm && MileageForm is not null)
-                        {
-                            <MudPaper Class="form-card pa-4">
-                                <MudStack Spacing="2">
-                                    <MudDatePicker Label="Ablesedatum" @bind-Date="MileageForm.RecordedDate" Culture="@GermanCulture" Required="true" />
-                                    <MudNumericField T="int?" Label="Kilometerstand" @bind-Value="MileageForm.Mileage" Required="true" />
-                                    <MudStack Row="true" Spacing="2">
-                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsExecuting" OnClick="SaveMileageAsync">Kilometerstand speichern</MudButton>
-                                        <MudButton Disabled="@IsExecuting" OnClick="CancelMileageForm">Abbrechen</MudButton>
-                                    </MudStack>
-                                </MudStack>
-                            </MudPaper>
-                        }
-                        <MudTable T="VehicleMileageResult" Items="@Details.MileageReadings" Dense="true" Hover="true">
-                            <HeaderContent><MudTh>Datum</MudTh><MudTh>Kilometerstand</MudTh></HeaderContent>
-                            <RowTemplate Context="reading">
-                                <MudTd DataLabel="Datum">@FormatDate(reading.RecordedDate)</MudTd>
-                                <MudTd DataLabel="Kilometerstand">@reading.Mileage.ToString("N0", GermanCulture) km</MudTd>
-                            </RowTemplate>
-                            <NoRecordsContent><MudText>Es wurden noch keine Kilometerstände erfasst.</MudText></NoRecordsContent>
                         </MudTable>
                     </MudStack>
                 </MudTabPanel>
@@ -157,13 +123,16 @@
                         </AuthorizeView>
                         <MudTable T="VehicleTripResult" Items="@Details.TripRecords" Dense="true" Hover="true">
                             <HeaderContent>
-                                <MudTh>Fahrtbeginn</MudTh><MudTh>Fahrtende</MudTh><MudTh>Endkilometerstand</MudTh>
+                                <MudTh>Fahrtbeginn</MudTh><MudTh>Fahrtende</MudTh><MudTh>Anfangskilometerstand</MudTh>
+                                <MudTh>Endkilometerstand</MudTh><MudTh>Gefahrene Kilometer</MudTh>
                                 <MudTh>Fahrer</MudTh><MudTh>Fahrtgrund</MudTh>
                             </HeaderContent>
                             <RowTemplate Context="trip">
                                 <MudTd DataLabel="Fahrtbeginn">@FormatDateTime(trip.StartedAt)</MudTd>
                                 <MudTd DataLabel="Fahrtende">@FormatDateTime(trip.EndedAt)</MudTd>
+                                <MudTd DataLabel="Anfangskilometerstand">@trip.StartMileage.ToString("N0", GermanCulture) km</MudTd>
                                 <MudTd DataLabel="Endkilometerstand">@trip.EndMileage.ToString("N0", GermanCulture) km</MudTd>
+                                <MudTd DataLabel="Gefahrene Kilometer">@trip.Distance.ToString("N0", GermanCulture) km</MudTd>
                                 <MudTd DataLabel="Fahrer">@trip.Driver</MudTd>
                                 <MudTd DataLabel="Fahrtgrund">@trip.Reason</MudTd>
                             </RowTemplate>
@@ -288,12 +257,6 @@
     [PersistentState]
     public int ActiveTabIndex { get; set; }
 
-    [PersistentState]
-    public bool ShowMileageForm { get; set; }
-
-    [PersistentState]
-    public MileageFormModel? MileageForm { get; set; }
-
     private VehicleDetailResult? Details { get; set; }
     private VehicleResult? Vehicle => Details?.Vehicle;
     private MedicalDeviceChangeNotifier? _medicalDeviceNotifier;
@@ -364,23 +327,9 @@
             "Wartung / HU erfassen",
             new DialogParameters
             {
-                [nameof(VehicleMaintenanceDialog.VehicleId)] = Vehicle.Id,
-                [nameof(VehicleMaintenanceDialog.CurrentMileage)] = Vehicle.CurrentMileage
+                [nameof(VehicleMaintenanceDialog.VehicleId)] = Vehicle.Id
             },
             "Der Wartungs- oder Prüfeintrag wurde gespeichert.");
-    }
-
-    private void OpenMileageForm()
-    {
-        if (Vehicle is null || Vehicle.IsDecommissioned) return;
-        MileageForm = new MileageFormModel { RecordedDate = DateTime.Today, Mileage = Vehicle.CurrentMileage };
-        ShowMileageForm = true;
-    }
-
-    private void CancelMileageForm()
-    {
-        ShowMileageForm = false;
-        MileageForm = null;
     }
 
     private async Task OpenTripFormAsync()
@@ -394,45 +343,6 @@
                 [nameof(VehicleTripDialog.CurrentMileage)] = Vehicle.CurrentMileage
             },
             "Die Fahrt wurde im Fahrtenbuch gespeichert.");
-    }
-
-    private async Task SaveMileageAsync()
-    {
-        if (Vehicle is null || MileageForm is null || IsExecuting) return;
-        if (MileageForm.RecordedDate is not DateTime recordedDate || MileageForm.Mileage is not int mileage)
-        {
-            FeedbackSeverity = Severity.Error;
-            Feedback = "Geben Sie ein Ablesedatum und einen Kilometerstand ein.";
-            return;
-        }
-
-        IsExecuting = true;
-        try
-        {
-            var result = await Mediator.SendAsync(new RecordVehicleMileageCommand(
-                Vehicle.Id, DateOnly.FromDateTime(recordedDate), mileage));
-            if (!result.IsSuccess)
-            {
-                FeedbackSeverity = Severity.Error;
-                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
-                return;
-            }
-
-            CancelMileageForm();
-            await LoadAsync();
-            NotifyVehicleChanged();
-            FeedbackSeverity = Severity.Success;
-            Feedback = "Der Kilometerstand wurde gespeichert.";
-        }
-        catch (Exception)
-        {
-            FeedbackSeverity = Severity.Error;
-            Feedback = "Der Kilometerstand konnte nicht gespeichert werden.";
-        }
-        finally
-        {
-            IsExecuting = false;
-        }
     }
 
     private async Task OpenDeviceAssignmentAsync()
@@ -636,9 +546,4 @@
         if (_medicalDeviceNotifier is not null) _medicalDeviceNotifier.Changed -= OnMedicalDevicesChanged;
     }
 
-    public sealed class MileageFormModel
-    {
-        public DateTime? RecordedDate { get; set; }
-        public int? Mileage { get; set; }
-    }
 }

@@ -1,0 +1,89 @@
+@using SanApp.Application.Vehicles
+@using SanApp.Domain.Vehicles
+@implements IDisposable
+@inject IMediator Mediator
+
+<MudPaper Class="home-panel pa-5" Elevation="0">
+    <MudStack Spacing="2">
+        <div class="d-flex align-center justify-space-between">
+            <MudText Typo="Typo.h6">Fahrzeugfälligkeiten</MudText>
+            <MudButton Href="/vehicles/due" Size="Size.Small" Variant="Variant.Text">
+                Alle ansehen
+            </MudButton>
+        </div>
+        @if (Error is not null)
+        {
+            <MudAlert Severity="Severity.Error">@Error</MudAlert>
+        }
+        else if (Notice is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else
+        {
+            <MudText Typo="Typo.body2">
+                @Notice.DueSoonCount bald fällig, @Notice.OverdueCount überfällig.
+            </MudText>
+            <MudTable T="DueVehicleNotificationResult" Items="Notice.Vehicles" Hover="true" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>Kennzeichen</MudTh>
+                    <MudTh>Funkrufname</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh>HU fällig am</MudTh>
+                    <MudTh>Wartung fällig am</MudTh>
+                </HeaderContent>
+                <RowTemplate Context="vehicle">
+                    <MudTd DataLabel="Kennzeichen">@vehicle.LicensePlate</MudTd>
+                    <MudTd DataLabel="Funkrufname">@vehicle.RadioCallSign</MudTd>
+                    <MudTd DataLabel="Status">
+                        @(vehicle.IsOverdue ? "Überfällig" : "Bald fällig") — @StatusText(vehicle.Status)
+                    </MudTd>
+                    <MudTd DataLabel="HU fällig am">@FormatDate(vehicle.NextTechnicalInspectionDueDate)</MudTd>
+                    <MudTd DataLabel="Wartung fällig am">@FormatDate(vehicle.NextMaintenanceDueDate)</MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Class="pa-4">Keine Fahrzeuge sind innerhalb des Vorwarnzeitraums fällig.</MudText>
+                </NoRecordsContent>
+            </MudTable>
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    private readonly CancellationTokenSource _cancellation = new();
+    private DueVehiclesNotificationResult? Notice { get; set; }
+    private string? Error { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetDueOrOverdueVehiclesQuery(), _cancellation.Token);
+            Notice = result.IsSuccess ? result.Value : null;
+            Error = result.IsSuccess
+                ? null
+                : result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugfälligkeiten konnten nicht geladen werden.";
+        }
+        catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
+        {
+        }
+    }
+
+    private static string FormatDate(DateOnly? date) =>
+        date?.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE")) ?? "Nicht festgelegt";
+
+    private static string StatusText(VehicleStatus status) => status switch
+    {
+        VehicleStatus.Operational => "Einsatzbereit",
+        VehicleStatus.ConditionallyOperational => "Bedingt einsatzbereit",
+        VehicleStatus.Locked => "In Werkstatt / Gesperrt",
+        VehicleStatus.Decommissioned => "Ausgemustert",
+        _ => status.ToString()
+    };
+
+    public void Dispose()
+    {
+        _cancellation.Cancel();
+        _cancellation.Dispose();
+    }
+}

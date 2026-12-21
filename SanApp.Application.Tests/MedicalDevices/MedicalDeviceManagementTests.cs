@@ -727,8 +727,8 @@ public sealed class MedicalDeviceManagementTests
     {
         var vehicleType = VehicleType.CreateDefaultTypes().First();
         Assert.True(Vehicle.TryCreate(
-            VehicleId.New(), "B-5678", "Rufname", vehicleType, "Hersteller", "Modell", 2020, 1000,
-            Today.AddYears(1), null, Today, out var vehicle));
+            VehicleId.New(), "B-5678", "Rufname", vehicleType, "Hersteller", "Modell", 2020,
+            0, Today.AddYears(1), null, Today, out var vehicle));
         return Assert.IsType<Vehicle>(vehicle);
     }
 }

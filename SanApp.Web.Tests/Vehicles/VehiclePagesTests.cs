@@ -47,6 +47,8 @@ public sealed class VehiclePagesTests
         Assert.Contains("Bedingt einsatzbereit", page.Markup);
         Assert.Contains("HU fällig am", page.Markup);
         Assert.Contains("15.06.2027", page.Markup);
+        Assert.Contains("Kilometerstand", page.Markup);
+        Assert.Contains("12.345 km", page.Markup);
         Assert.Single(queries);
     }
 
@@ -189,6 +191,30 @@ public sealed class VehiclePagesTests
     }
 
     [Fact]
+    public async Task Vehicle_trip_action_opens_the_trip_dialog_with_vehicle_and_current_mileage()
+    {
+        await using var context = CreateContext(manage: true);
+        context.Services.AddSingleton(CreateMediator().Object);
+
+        var page = context.Render<VehiclesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var tripButton = page.FindComponents<MudIconButton>()
+            .Single(button => button.Instance.Icon == Icons.Material.Filled.AddRoad);
+        var openTask = page.InvokeAsync(() => tripButton.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() => Assert.Contains("Fahrtgrund", provider.Markup));
+        var tripDialog = provider.FindComponent<VehicleTripDialog>();
+        Assert.Equal(VehicleId, tripDialog.Instance.VehicleId);
+        Assert.Equal(12_345, tripDialog.Instance.CurrentMileage);
+        Assert.Equal(12_345, tripDialog.Instance.Form.StartMileage);
+        Assert.Equal(12_345, tripDialog.Instance.Form.EndMileage);
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
     public async Task Edit_from_vehicle_details_dialog_replaces_it_with_edit_dialog()
     {
         await using var context = CreateContext(manage: true);
@@ -247,7 +273,7 @@ public sealed class VehiclePagesTests
         context.Services.AddSingleton(CreateMediator().Object);
 
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
-        page.Instance.ActiveTabIndex = 2;
+        page.Instance.ActiveTabIndex = 1;
         page.Render();
 
         Assert.Single(page.FindComponents<MudPopoverProvider>());
@@ -276,10 +302,19 @@ public sealed class VehiclePagesTests
         context.Services.AddSingleton(CreateMediator(vehicleStatus: status).Object);
 
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+        page.Instance.ActiveTabIndex = 1;
+        page.Render();
 
         var alert = Assert.Single(page.FindComponents<MudAlert>());
         Assert.Equal(expectedSeverity, alert.Instance.Severity);
         Assert.Contains($"Status: {expectedStatusText}", alert.Markup);
+        Assert.DoesNotContain("Kilometerstände", page.Markup);
+        Assert.Contains("Kilometerstand", page.Markup);
+        Assert.Contains("12.345 km", page.Markup);
+        Assert.Contains("Fahrtenbuch", page.Markup);
+        Assert.Contains("Anfangskilometerstand", page.Markup);
+        Assert.Contains("Endkilometerstand", page.Markup);
+        Assert.Contains("Gefahrene Kilometer", page.Markup);
     }
 
     [Fact]
@@ -289,22 +324,27 @@ public sealed class VehiclePagesTests
         var mediator = CreateMediator();
         context.Services.AddSingleton(mediator.Object);
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
-        page.Instance.ActiveTabIndex = 2;
+        page.Instance.ActiveTabIndex = 1;
         page.Render();
         var provider = page.FindComponent<MudDialogProvider>();
         var openTask = page.InvokeAsync(() => ClickAsync(page, "Fahrt erfassen"));
 
         provider.WaitForAssertion(() => Assert.Contains("Fahrtgrund", provider.Markup));
+        Assert.Contains("Anfangskilometerstand", provider.Markup);
+        Assert.Contains("Gefahrene Kilometer", provider.Markup);
         var dialog = provider.FindComponent<VehicleTripDialog>();
+        Assert.Equal(12_345, dialog.Instance.Form.StartMileage);
         dialog.Instance.Form = new VehicleTripDialog.TripFormModel
         {
             StartedAt = new DateTime(2026, 12, 15, 8, 0, 0),
             EndedAt = new DateTime(2026, 12, 15, 9, 0, 0),
+            StartMileage = 12_345,
             EndMileage = 12_350,
             Driver = "Max Mustermann",
             Reason = "Patiententransport"
         };
         dialog.Render();
+        Assert.Contains("Gefahrene Kilometer: 5 km", dialog.Markup);
 
         await ClickAsync(dialog, "Fahrt speichern");
         await openTask;
@@ -313,12 +353,51 @@ public sealed class VehiclePagesTests
             It.Is<ICommand<OperationResult<VehicleTripResult>>>(command =>
                 command.GetType() == typeof(RecordVehicleTripCommand)
                 && ((RecordVehicleTripCommand)command).VehicleId == VehicleId
+                && ((RecordVehicleTripCommand)command).StartMileage == 12_345
                 && ((RecordVehicleTripCommand)command).EndMileage == 12_350
                 && ((RecordVehicleTripCommand)command).Driver == "Max Mustermann"
                 && ((RecordVehicleTripCommand)command).Reason == "Patiententransport"),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Contains("Die Fahrt wurde im Fahrtenbuch gespeichert.", page.Markup);
         provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Trip_dialog_reports_start_mileage_below_current_vehicle_mileage()
+    {
+        await using var context = CreateContext(manage: true);
+        var mediator = CreateMediator();
+        context.Services.AddSingleton(mediator.Object);
+        var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+        page.Instance.ActiveTabIndex = 1;
+        page.Render();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var openTask = page.InvokeAsync(() => ClickAsync(page, "Fahrt erfassen"));
+
+        provider.WaitForAssertion(() => Assert.Contains("Fahrtgrund", provider.Markup));
+        var dialog = provider.FindComponent<VehicleTripDialog>();
+        var startMileageField = dialog.FindComponents<MudNumericField<int?>>().First();
+        Assert.NotEqual(12_345, startMileageField.Instance.Min);
+        dialog.Instance.Form = new VehicleTripDialog.TripFormModel
+        {
+            StartedAt = new DateTime(2026, 12, 15, 8, 0, 0),
+            EndedAt = new DateTime(2026, 12, 15, 9, 0, 0),
+            StartMileage = 12_344,
+            EndMileage = 12_350,
+            Driver = "Max Mustermann",
+            Reason = "Patiententransport"
+        };
+        dialog.Render();
+
+        await ClickAsync(dialog, "Fahrt speichern");
+
+        Assert.Contains("Der Anfangskilometerstand darf nicht unter dem aktuellen Fahrzeugkilometerstand liegen.", dialog.Markup);
+        Assert.Equal(12_344, dialog.Instance.Form.StartMileage);
+        mediator.Verify(service => service.SendCommandAsync(
+            It.IsAny<ICommand<OperationResult<VehicleTripResult>>>(), It.IsAny<CancellationToken>()), Times.Never);
+
+        await ClickAsync(dialog, "Abbrechen");
+        await openTask;
     }
 
     [Fact]
@@ -456,7 +535,7 @@ public sealed class VehiclePagesTests
         Assert.Contains("Funkrufname", page.Markup);
         Assert.Contains("Fahrzeugtyp", page.Markup);
         Assert.Contains("Nächste HU / TÜV fällig am", page.Markup);
-        Assert.Contains("Aktueller Kilometerstand", page.Markup);
+        Assert.Contains("Kilometerstand", page.Markup);
         Assert.Contains("vehicle-form-header", page.Markup);
         Assert.Contains("vehicle-form-properties", page.Markup);
     }
@@ -485,10 +564,10 @@ public sealed class VehiclePagesTests
 
         provider.WaitForAssertion(() => Assert.Contains("Wartung / HU erfassen", provider.Markup));
         var dialog = provider.FindComponent<VehicleMaintenanceDialog>();
+        Assert.DoesNotContain("Kilometerstand", dialog.Markup);
         dialog.Instance.Form.Type = VehicleMaintenanceType.TechnicalInspection;
         dialog.Instance.Form.PerformedDate = new DateTime(2026, 12, 15);
         dialog.Instance.Form.Workshop = "Prüfstelle Nord";
-        dialog.Instance.Form.MileageAtRecord = 12345;
         dialog.Instance.Form.OutcomeAndNotes = "Bestanden";
         dialog.Instance.Form.NextDueDate = new DateTime(2028, 12, 15);
         dialog.Render();
@@ -499,8 +578,7 @@ public sealed class VehiclePagesTests
             It.Is<ICommand<OperationResult<VehicleMaintenanceResult>>>(command =>
                 command.GetType() == typeof(RecordVehicleMaintenanceCommand)
                 && ((RecordVehicleMaintenanceCommand)command).VehicleId == VehicleId
-                && ((RecordVehicleMaintenanceCommand)command).Type == VehicleMaintenanceType.TechnicalInspection
-                && ((RecordVehicleMaintenanceCommand)command).MileageAtRecord == 12345),
+                && ((RecordVehicleMaintenanceCommand)command).Type == VehicleMaintenanceType.TechnicalInspection),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Contains("Der Wartungs- oder Prüfeintrag wurde gespeichert.", page.Markup);
         provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
@@ -514,7 +592,7 @@ public sealed class VehiclePagesTests
         var mediator = CreateMediator(assignableDevices: [device]);
         context.Services.AddSingleton(mediator.Object);
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
-        page.Instance.ActiveTabIndex = 3;
+        page.Instance.ActiveTabIndex = 2;
         page.Render();
         var provider = page.FindComponent<MudDialogProvider>();
         var openTask = page.InvokeAsync(() => ClickAsync(page, "Gerät zuweisen oder umhängen"));
@@ -595,12 +673,11 @@ public sealed class VehiclePagesTests
     }
 
     [Fact]
-    public void Vehicle_pages_persist_filter_tab_action_and_mileage_form_state()
+    public void Vehicle_pages_persist_filter_tab_and_action_state()
     {
         AssertPersistentState(typeof(VehiclesPage), nameof(VehiclesPage.SearchText));
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.ActiveTabIndex));
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.PendingActionValue));
-        AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.MileageForm));
         AssertPersistentState(typeof(VehicleWarningSettings), nameof(VehicleWarningSettings.WarningMonths));
     }
 
@@ -635,7 +712,7 @@ public sealed class VehiclePagesTests
         var mediator = new Mock<IMediator>();
         var vehicle = CreateVehicleResult(vehicleStatus);
         var vehicleResults = vehicles ?? [vehicle];
-        var detail = new VehicleDetailResult(vehicle, [], [], [], []);
+        var detail = new VehicleDetailResult(vehicle, [], [], []);
         var types = new[] { new VehicleTypeResult(VehicleTypeId, "RTW", true, "/pictures/RTW.jpeg") };
         mediator.Setup(service => service.SendQueryAsync<OperationResult<IReadOnlyList<VehicleTypeResult>>>(
                 It.IsAny<IQuery<OperationResult<IReadOnlyList<VehicleTypeResult>>>>(), It.IsAny<CancellationToken>()))
@@ -683,12 +760,12 @@ public sealed class VehiclePagesTests
                 It.IsAny<ICommand<OperationResult<VehicleMaintenanceResult>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<VehicleMaintenanceResult>.Success(new VehicleMaintenanceResult(
                 Guid.NewGuid(), VehicleMaintenanceType.TechnicalInspection, new DateOnly(2026, 12, 15),
-                "Prüfstelle Nord", 12345, "Bestanden", new DateOnly(2028, 12, 15))));
+                "Prüfstelle Nord", "Bestanden", new DateOnly(2028, 12, 15))));
         mediator.Setup(service => service.SendCommandAsync(
                 It.IsAny<ICommand<OperationResult<VehicleTripResult>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<VehicleTripResult>.Success(new VehicleTripResult(
                 Guid.NewGuid(), new DateTime(2026, 12, 15, 8, 0, 0), new DateTime(2026, 12, 15, 9, 0, 0),
-                12_350, "Max Mustermann", "Patiententransport")));
+                12_345, 12_350, "Max Mustermann", "Patiententransport")));
         mediator.Setup(service => service.SendCommandAsync(
                 It.IsAny<ICommand<OperationResult<VehicleWarningSettingsResult>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<VehicleWarningSettingsResult>.Success(new VehicleWarningSettingsResult(warningMonths)));

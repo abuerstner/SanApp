@@ -365,7 +365,7 @@ public sealed class PermissionNavigationTests
     }
 
     [Fact]
-    public async Task Main_layout_places_navigation_beside_page_content_with_mobile_toggle()
+    public async Task Main_layout_keeps_navigation_visible_beside_page_content()
     {
         await using var context = new BunitTestContext();
         var authorization = context.AddAuthorization();
@@ -380,7 +380,7 @@ public sealed class PermissionNavigationTests
 
         Assert.Contains("<aside id=\"app-sidebar\"", layout.Markup);
         Assert.Contains("aria-label=\"Hauptnavigation\"", layout.Markup);
-        Assert.Contains("<label for=\"navigation-toggle\"", layout.Markup);
+        Assert.DoesNotContain("<label for=\"navigation-toggle\"", layout.Markup);
         Assert.Contains("Layout content", layout.Markup);
         Assert.Contains("Sanitätsdienstverwaltung", layout.Markup);
     }

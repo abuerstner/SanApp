@@ -10,8 +10,6 @@ public sealed class RecordVehicleMaintenanceCommandValidator : AbstractValidator
         RuleFor(command => command.VehicleId).NotEmpty();
         RuleFor(command => command.Type).IsInEnum();
         RuleFor(command => command.Workshop).NotEmpty().MaximumLength(200);
-        RuleFor(command => command.MileageAtRecord).GreaterThanOrEqualTo(0)
-            .WithMessage("Der Kilometerstand darf nicht negativ sein.");
         RuleFor(command => command.OutcomeAndNotes).NotEmpty().MaximumLength(2000);
         RuleFor(command => command)
             .Must(command => command.Type == VehicleMaintenanceType.Repair

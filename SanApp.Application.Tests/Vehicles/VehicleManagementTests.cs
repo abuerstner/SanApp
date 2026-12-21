@@ -34,7 +34,8 @@ public sealed class VehicleManagementTests
         var result = await handler.Handle(CreateCommand(type.Id.Value) with
         {
             ImageData = imageData,
-            ImageContentType = "image/jpeg"
+            ImageContentType = "image/jpeg",
+            CurrentMileage = 12_345
         }, CancellationToken.None);
 
         Assert.True(result.IsSuccess);
@@ -42,6 +43,8 @@ public sealed class VehicleManagementTests
         var savedVehicle = Assert.IsType<Vehicle>(Assert.Single(
             vehicles.Invocations, invocation => invocation.Method.Name == nameof(IRepository<Vehicle>.AddAsync)).Arguments[0]);
         Assert.Equal(imageData, savedVehicle.ImageData);
+        Assert.Equal(12_345, savedVehicle.CurrentMileage);
+        Assert.Equal(12_345, result.Value.CurrentMileage);
         Assert.Equal($"/vehicle-images/{result.Value.Id:D}", result.Value.ImageUrl);
         Assert.True(result.Value.HasCustomImage);
     }
@@ -104,6 +107,7 @@ public sealed class VehicleManagementTests
             vehicle.Id.Value,
             new DateTime(2026, 12, 15, 8, 0, 0),
             new DateTime(2026, 12, 15, 9, 0, 0),
+            0,
             10_100,
             "Max Mustermann",
             "Patiententransport");
@@ -112,6 +116,8 @@ public sealed class VehicleManagementTests
 
         Assert.True(result.IsSuccess);
         Assert.NotNull(result.Value);
+        Assert.Equal(0, result.Value.StartMileage);
+        Assert.Equal(10_100, result.Value.Distance);
         Assert.Equal("Max Mustermann", result.Value.Driver);
         Assert.Single(vehicle.TripRecords);
         Assert.Equal(10_100, vehicle.CurrentMileage);
@@ -131,13 +137,14 @@ public sealed class VehicleManagementTests
             vehicle.Id.Value,
             new DateTime(2026, 12, 15, 8, 0, 0),
             new DateTime(2026, 12, 15, 9, 0, 0),
+            0,
             10_100,
             "Max Mustermann",
             "Patiententransport"), CancellationToken.None);
 
         Assert.False(result.IsSuccess);
         Assert.Empty(vehicle.TripRecords);
-        Assert.Equal(1_000, vehicle.CurrentMileage);
+        Assert.Equal(0, vehicle.CurrentMileage);
     }
 
     [Fact]
@@ -204,7 +211,6 @@ public sealed class VehicleManagementTests
             VehicleMaintenanceType.Maintenance,
             Today,
             "Werkstatt",
-            vehicle.CurrentMileage,
             "Wartung abgeschlossen",
             Today.AddMonths(6));
 
@@ -421,10 +427,13 @@ public sealed class VehicleManagementTests
     public void Validators_reject_empty_ids_invalid_due_dates_and_negative_warning_periods()
     {
         Assert.False(new CreateVehicleCommandValidator().Validate(CreateCommand(Guid.Empty)).IsValid);
+        Assert.False(new CreateVehicleCommandValidator().Validate(CreateCommand(Guid.NewGuid()) with { CurrentMileage = -1 }).IsValid);
         Assert.False(new RecordVehicleMaintenanceCommandValidator().Validate(new RecordVehicleMaintenanceCommand(
-            Guid.NewGuid(), VehicleMaintenanceType.Maintenance, Today, "Werkstatt", 10, "Abgeschlossen", Today)).IsValid);
+            Guid.NewGuid(), VehicleMaintenanceType.Maintenance, Today, "Werkstatt", "Abgeschlossen", Today)).IsValid);
         Assert.False(new RecordVehicleTripCommandValidator().Validate(new RecordVehicleTripCommand(
-            Guid.NewGuid(), Today.ToDateTime(TimeOnly.MinValue), Today.ToDateTime(TimeOnly.MinValue), -1, "", "")).IsValid);
+            Guid.NewGuid(), Today.ToDateTime(TimeOnly.MinValue), Today.ToDateTime(TimeOnly.MinValue), 10, 10, "", "")).IsValid);
+        Assert.False(new RecordVehicleTripCommandValidator().Validate(new RecordVehicleTripCommand(
+            Guid.NewGuid(), Today.ToDateTime(TimeOnly.MinValue), Today.ToDateTime(TimeOnly.MinValue).AddHours(1), 10, 10, "Fahrer", "Grund")).IsValid);
         Assert.False(new UpdateVehicleWarningSettingsCommandValidator()
             .Validate(new UpdateVehicleWarningSettingsCommand(-1)).IsValid);
         Assert.False(new GetVehiclesQueryValidator().Validate(new GetVehiclesQuery(PageNumber: 0)).IsValid);
@@ -547,8 +556,8 @@ public sealed class VehicleManagementTests
         DateOnly? nextMaintenanceDueDate = null)
     {
         Assert.True(Vehicle.TryCreate(
-            VehicleId.New(), licensePlate, "Rufname", vehicleType, "Hersteller", "Modell", 2020, 1000,
-            nextTechnicalInspectionDueDate ?? Today.AddYears(1), nextMaintenanceDueDate, Today, out var vehicle));
+            VehicleId.New(), licensePlate, "Rufname", vehicleType, "Hersteller", "Modell", 2020,
+            0, nextTechnicalInspectionDueDate ?? Today.AddYears(1), nextMaintenanceDueDate, Today, out var vehicle));
         return vehicle!;
     }
 
@@ -565,5 +574,5 @@ public sealed class VehicleManagementTests
     }
 
     private static CreateVehicleCommand CreateCommand(Guid vehicleTypeId) => new(
-        "B-1234", "Rufname", vehicleTypeId, "Hersteller", "Modell", 2020, 1000, Today.AddYears(1), null);
+        "B-1234", "Rufname", vehicleTypeId, "Hersteller", "Modell", 2020, Today.AddYears(1), null);
 }

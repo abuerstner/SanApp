@@ -15,7 +15,9 @@
             <InputDate id="trip-started-at" Type="InputDateType.DateTimeLocal" @bind-Value="Form.StartedAt" />
             <label for="trip-ended-at">Fahrtende</label>
             <InputDate id="trip-ended-at" Type="InputDateType.DateTimeLocal" @bind-Value="Form.EndedAt" />
-            <MudNumericField T="int?" Label="Endkilometerstand" @bind-Value="Form.EndMileage" Required="true" />
+            <MudNumericField T="int?" Label="Anfangskilometerstand" @bind-Value="Form.StartMileage" Required="true" Immediate="true" />
+            <MudNumericField T="int?" Label="Endkilometerstand" @bind-Value="Form.EndMileage" Required="true" Immediate="true" />
+            <MudText Typo="Typo.body2">Gefahrene Kilometer: @(Form.Distance?.ToString("N0") ?? "—") km</MudText>
             <MudTextField T="string" Label="Fahrer" @bind-Value="Form.Driver" Required="true" MaxLength="200" />
             <MudTextField T="string" Label="Fahrtgrund" @bind-Value="Form.Reason" Required="true" MaxLength="1000" />
             <MudStack Row="true" Spacing="2">
@@ -48,6 +50,7 @@
         {
             StartedAt = endedAt.AddHours(-1),
             EndedAt = endedAt,
+            StartMileage = CurrentMileage,
             EndMileage = CurrentMileage
         };
     }
@@ -57,11 +60,22 @@
         if (IsExecuting) return;
         if (Form.StartedAt is not DateTime startedAt
             || Form.EndedAt is not DateTime endedAt
+            || Form.StartMileage is not int startMileage
             || Form.EndMileage is not int endMileage
             || string.IsNullOrWhiteSpace(Form.Driver)
             || string.IsNullOrWhiteSpace(Form.Reason))
         {
-            Feedback = "Geben Sie Fahrtbeginn, Fahrtende, Endkilometerstand, Fahrer und Fahrtgrund ein.";
+            Feedback = "Geben Sie Fahrtbeginn, Fahrtende, Anfangs- und Endkilometerstand, Fahrer und Fahrtgrund ein.";
+            return;
+        }
+        if (startMileage < CurrentMileage)
+        {
+            Feedback = "Der Anfangskilometerstand darf nicht unter dem aktuellen Fahrzeugkilometerstand liegen.";
+            return;
+        }
+        if (endMileage <= startMileage)
+        {
+            Feedback = "Der Endkilometerstand muss größer als der Anfangskilometerstand sein.";
             return;
         }
 
@@ -69,7 +83,7 @@
         try
         {
             var result = await Mediator.SendAsync(new RecordVehicleTripCommand(
-                VehicleId, startedAt, endedAt, endMileage, Form.Driver, Form.Reason));
+                VehicleId, startedAt, endedAt, startMileage, endMileage, Form.Driver, Form.Reason));
             if (!result.IsSuccess)
             {
                 Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
@@ -94,7 +108,11 @@
     {
         public DateTime? StartedAt { get; set; }
         public DateTime? EndedAt { get; set; }
+        public int? StartMileage { get; set; }
         public int? EndMileage { get; set; }
+        public int? Distance => StartMileage.HasValue && EndMileage.HasValue
+            ? EndMileage.Value - StartMileage.Value
+            : null;
         public string Driver { get; set; } = string.Empty;
         public string Reason { get; set; } = string.Empty;
     }

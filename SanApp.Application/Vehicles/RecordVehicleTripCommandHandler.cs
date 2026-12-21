@@ -32,6 +32,7 @@ public sealed class RecordVehicleTripCommandHandler(
             if (!vehicle.TryRecordTrip(
                     command.StartedAt,
                     command.EndedAt,
+                    command.StartMileage,
                     command.EndMileage,
                     command.Driver,
                     command.Reason,

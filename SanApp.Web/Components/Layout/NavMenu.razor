@@ -21,7 +21,7 @@
         </AuthorizeView>
         <details class="navigation-group">
             <summary class="navigation-group-header">
-                <MudIcon Icon="@Icons.Material.Filled.MedicalServices" />
+                <MudIcon Icon="@Icons.Material.Filled.MonitorHeart" />
                 <span>Geräteverwaltung</span>
                 <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="navigation-group-chevron" />
             </summary>
@@ -40,14 +40,14 @@
         </details>
         <details class="navigation-group">
             <summary class="navigation-group-header">
-                <MudIcon Icon="@Icons.Material.Filled.DirectionsCar" />
+                <MudIcon Icon="@AmbulanceIcon" />
                 <span>Fahrzeugverwaltung</span>
                 <MudIcon Icon="@Icons.Material.Filled.ExpandMore" Class="navigation-group-chevron" />
             </summary>
             <div class="navigation-group-links">
                 <AuthorizeView Policy="@PermissionCatalog.VehiclesView">
                     <Authorized>
-                        <MudNavLink Href="vehicles" Icon="@Icons.Material.Filled.DirectionsCar">Fahrzeuge</MudNavLink>
+                        <MudNavLink Href="vehicles" Icon="@AmbulanceIcon">Fahrzeuge</MudNavLink>
                     </Authorized>
                 </AuthorizeView>
                 <AuthorizeView Policy="@PermissionCatalog.VehiclesNotifications">
@@ -85,6 +85,14 @@
 </MudNavMenu>
 
 @code {
+    private const string AmbulanceIcon =
+        "<path fill=\"currentColor\" d=\"M3 6h11a1 1 0 0 1 1 1v2h3.2a2 2 0 0 1 1.6.8L22 13v4h-1.2a2.8 2.8 0 0 1-5.6 0H9.8a2.8 2.8 0 0 1-5.6 0H2V7a1 1 0 0 1 1-1Z\" />" +
+        "<path fill=\"white\" d=\"M8 8h2v2h2v2h-2v2H8v-2H6v-2h2zM15 10h3.2l1.3 1.6V13H15z\" />" +
+        "<circle cx=\"7\" cy=\"17\" r=\"1.5\" fill=\"white\" />" +
+        "<circle cx=\"18\" cy=\"17\" r=\"1.5\" fill=\"white\" />" +
+        "<circle cx=\"7\" cy=\"17\" r=\".6\" fill=\"currentColor\" />" +
+        "<circle cx=\"18\" cy=\"17\" r=\".6\" fill=\"currentColor\" />";
+
     [CascadingParameter]
     private UserAccessState? UserAccessState { get; set; }
 }

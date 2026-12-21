@@ -15,4 +15,5 @@ public sealed record UpdateVehicleCommand(
     DateOnly? NextMaintenanceDueDate,
     byte[]? ImageData = null,
     string? ImageContentType = null,
-    bool RemoveImage = false) : ICommand<OperationResult<VehicleResult>>;
+    bool RemoveImage = false,
+    int? CurrentMileage = null) : ICommand<OperationResult<VehicleResult>>;

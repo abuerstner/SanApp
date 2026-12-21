@@ -19,7 +19,6 @@
             </MudSelect>
             <MudDatePicker Label="Durchgeführt am" @bind-Date="Form.PerformedDate" Culture="@GermanCulture" Required="true" />
             <MudTextField T="string" Label="Werkstatt" @bind-Value="Form.Workshop" Required="true" MaxLength="200" />
-            <MudNumericField T="int?" Label="Kilometerstand" @bind-Value="Form.MileageAtRecord" Required="true" />
             <MudTextField T="string" Label="Ergebnis / Bemerkungen" @bind-Value="Form.OutcomeAndNotes" Required="true" MaxLength="2000" />
             @if (Form.Type != VehicleMaintenanceType.Repair)
             {
@@ -39,9 +38,6 @@
     [Parameter]
     public Guid VehicleId { get; set; }
 
-    [Parameter]
-    public int CurrentMileage { get; set; }
-
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
 
@@ -56,7 +52,6 @@
         {
             Type = VehicleMaintenanceType.Maintenance,
             PerformedDate = DateTime.Today,
-            MileageAtRecord = CurrentMileage,
             NextDueDate = DateTime.Today.AddYears(1)
         };
     }
@@ -72,12 +67,11 @@
     {
         if (IsExecuting) return;
         if (Form.PerformedDate is not DateTime performedDate
-            || Form.MileageAtRecord is not int mileage
             || string.IsNullOrWhiteSpace(Form.Workshop)
             || string.IsNullOrWhiteSpace(Form.OutcomeAndNotes)
             || (Form.Type != VehicleMaintenanceType.Repair && Form.NextDueDate is not DateTime))
         {
-            Feedback = "Bitte vervollständigen Sie Datum, Werkstatt, Kilometerstand, Ergebnis und nächste Fälligkeit.";
+            Feedback = "Bitte vervollständigen Sie Datum, Werkstatt, Ergebnis und nächste Fälligkeit.";
             return;
         }
 
@@ -92,7 +86,6 @@
                 Form.Type,
                 DateOnly.FromDateTime(performedDate),
                 Form.Workshop,
-                mileage,
                 Form.OutcomeAndNotes,
                 nextDueDate));
             if (!result.IsSuccess)
@@ -120,7 +113,6 @@
         public VehicleMaintenanceType Type { get; set; }
         public DateTime? PerformedDate { get; set; }
         public string Workshop { get; set; } = string.Empty;
-        public int? MileageAtRecord { get; set; }
         public string OutcomeAndNotes { get; set; } = string.Empty;
         public DateTime? NextDueDate { get; set; }
     }

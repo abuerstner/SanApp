@@ -8,8 +8,7 @@ public sealed class VehicleMaintenanceRecordConfiguration : IEntityTypeConfigura
 {
     public void Configure(EntityTypeBuilder<VehicleMaintenanceRecord> builder)
     {
-        builder.ToTable("VehicleMaintenanceRecords", table =>
-            table.HasCheckConstraint("CK_VehicleMaintenanceRecords_MileageAtRecord_NonNegative", "\"MileageAtRecord\" >= 0"));
+        builder.ToTable("VehicleMaintenanceRecords");
         builder.HasKey(record => record.Id);
         builder.Property(record => record.Id).ValueGeneratedNever();
         builder.Property(record => record.VehicleId)
@@ -18,7 +17,6 @@ public sealed class VehicleMaintenanceRecordConfiguration : IEntityTypeConfigura
         builder.Property(record => record.Type).HasConversion<string>().HasMaxLength(40).IsRequired();
         builder.Property(record => record.PerformedDate).IsRequired();
         builder.Property(record => record.Workshop).HasMaxLength(200).IsRequired();
-        builder.Property(record => record.MileageAtRecord).IsRequired();
         builder.Property(record => record.OutcomeAndNotes).HasMaxLength(2000).IsRequired();
         builder.Property(record => record.NextDueDate);
         builder.HasIndex(record => new { record.VehicleId, record.PerformedDate })
