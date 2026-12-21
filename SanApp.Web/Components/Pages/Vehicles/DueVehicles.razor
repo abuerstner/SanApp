@@ -5,8 +5,12 @@
 @using SanApp.Domain.Vehicles
 @implements IAsyncDisposable
 @inject IMediator Mediator
+@inject IDialogService DialogService
 
 <PageTitle>Fahrzeugfälligkeiten</PageTitle>
+
+<MudDialogProvider />
+<MudPopoverProvider />
 
 <MudStack Spacing="3">
     <MudText Typo="Typo.h4">Fahrzeugfälligkeiten</MudText>
@@ -34,7 +38,7 @@
                 <MudTd DataLabel="Wartung fällig am">@FormatDate(vehicle.NextMaintenanceDueDate)</MudTd>
                 <MudTd DataLabel="Aktionen">
                     <AuthorizeView Policy="@PermissionCatalog.VehiclesView">
-                        <Authorized><MudButton Href="@($"/vehicles/{vehicle.Id}")" Size="Size.Small">Fahrzeug ansehen</MudButton></Authorized>
+                        <Authorized><MudButton OnClick="@(() => OpenDetailsDialogAsync(vehicle.Id))" Size="Size.Small">Fahrzeug ansehen</MudButton></Authorized>
                     </AuthorizeView>
                 </MudTd>
             </RowTemplate>
@@ -60,6 +64,16 @@
         var result = await Mediator.QueryAsync(new GetDueOrOverdueVehiclesQuery(), _cancellation.Token);
         Notice = result.IsSuccess ? result.Value : null;
         Error = result.IsSuccess ? null : result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugfälligkeiten konnten nicht geladen werden.";
+    }
+
+    private async Task OpenDetailsDialogAsync(Guid vehicleId)
+    {
+        var dialog = await DialogService.ShowAsync<VehicleDetailsDialog>(
+            "Fahrzeug",
+            new DialogParameters { [nameof(VehicleDetailsDialog.Id)] = vehicleId },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        await dialog.Result;
+        await RefreshAsync();
     }
 
     private async Task PollAsync(CancellationToken cancellationToken)

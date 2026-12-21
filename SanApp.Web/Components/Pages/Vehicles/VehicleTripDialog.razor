@@ -1,0 +1,101 @@
+@using SanApp.Application.Vehicles
+@inject IMediator Mediator
+
+<MudDialog>
+    <TitleContent>
+        <DialogTitle Title="Fahrt erfassen" DialogInstance="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="2">
+            @if (Feedback is not null)
+            {
+                <MudAlert Severity="Severity.Error">@Feedback</MudAlert>
+            }
+            <label for="trip-started-at">Fahrtbeginn</label>
+            <InputDate id="trip-started-at" Type="InputDateType.DateTimeLocal" @bind-Value="Form.StartedAt" />
+            <label for="trip-ended-at">Fahrtende</label>
+            <InputDate id="trip-ended-at" Type="InputDateType.DateTimeLocal" @bind-Value="Form.EndedAt" />
+            <MudNumericField T="int?" Label="Endkilometerstand" @bind-Value="Form.EndMileage" Required="true" />
+            <MudTextField T="string" Label="Fahrer" @bind-Value="Form.Driver" Required="true" MaxLength="200" />
+            <MudTextField T="string" Label="Fahrtgrund" @bind-Value="Form.Reason" Required="true" MaxLength="1000" />
+            <MudStack Row="true" Spacing="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsExecuting" OnClick="SaveAsync">Fahrt speichern</MudButton>
+                <MudButton Disabled="@IsExecuting" OnClick="Cancel">Abbrechen</MudButton>
+            </MudStack>
+        </MudStack>
+    </DialogContent>
+</MudDialog>
+
+@code {
+    [Parameter]
+    public Guid VehicleId { get; set; }
+
+    [Parameter]
+    public int CurrentMileage { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    public TripFormModel Form { get; set; } = new();
+
+    private bool IsExecuting { get; set; }
+    private string? Feedback { get; set; }
+
+    protected override void OnInitialized()
+    {
+        var endedAt = DateTime.Now;
+        Form = new TripFormModel
+        {
+            StartedAt = endedAt.AddHours(-1),
+            EndedAt = endedAt,
+            EndMileage = CurrentMileage
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsExecuting) return;
+        if (Form.StartedAt is not DateTime startedAt
+            || Form.EndedAt is not DateTime endedAt
+            || Form.EndMileage is not int endMileage
+            || string.IsNullOrWhiteSpace(Form.Driver)
+            || string.IsNullOrWhiteSpace(Form.Reason))
+        {
+            Feedback = "Geben Sie Fahrtbeginn, Fahrtende, Endkilometerstand, Fahrer und Fahrtgrund ein.";
+            return;
+        }
+
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new RecordVehicleTripCommand(
+                VehicleId, startedAt, endedAt, endMileage, Form.Driver, Form.Reason));
+            if (!result.IsSuccess)
+            {
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception)
+        {
+            Feedback = "Die Fahrt konnte nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public sealed class TripFormModel
+    {
+        public DateTime? StartedAt { get; set; }
+        public DateTime? EndedAt { get; set; }
+        public int? EndMileage { get; set; }
+        public string Driver { get; set; } = string.Empty;
+        public string Reason { get; set; } = string.Empty;
+    }
+}

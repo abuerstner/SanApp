@@ -5,9 +5,11 @@
 @using SanApp.Domain.Vehicles
 @implements IDisposable
 @inject IMediator Mediator
+@inject IDialogService DialogService
 
 <PageTitle>Fahrzeuge</PageTitle>
 
+<MudDialogProvider />
 <MudPopoverProvider />
 
 <MudStack Spacing="3">
@@ -16,34 +18,6 @@
         <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
             <Authorized><MudButton Href="/vehicles/create" Variant="Variant.Filled" Color="Color.Primary">Fahrzeug erfassen</MudButton></Authorized>
         </AuthorizeView>
-    </MudStack>
-
-    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
-        <MudTextField T="string" Label="Suche" Value="@SearchText" ValueChanged="SearchChangedAsync" MaxLength="200" />
-        <MudSelect T="VehicleStatus?" Label="Status" Value="@Status" ValueChanged="StatusChangedAsync">
-            <MudSelectItem T="VehicleStatus?" Value="@((VehicleStatus?)null)">Alle Status</MudSelectItem>
-            @foreach (var status in Enum.GetValues<VehicleStatus>())
-            {
-                <MudSelectItem T="VehicleStatus?" Value="@((VehicleStatus?)status)">@StatusText(status)</MudSelectItem>
-            }
-        </MudSelect>
-        <MudSelect T="Guid?" Label="Fahrzeugtyp" Value="@VehicleTypeId" ValueChanged="VehicleTypeChangedAsync">
-            <MudSelectItem T="Guid?" Value="@((Guid?)null)">Alle Fahrzeugtypen</MudSelectItem>
-            @foreach (var type in VehicleTypes)
-            {
-                <MudSelectItem T="Guid?" Value="@((Guid?)type.Id)">@type.Name</MudSelectItem>
-            }
-        </MudSelect>
-        <MudSelect T="string" Label="Sortieren nach" Value="@SortBy" ValueChanged="SortChangedAsync">
-            <MudSelectItem T="string" Value="@("LICENSEPLATE")">Kennzeichen</MudSelectItem>
-            <MudSelectItem T="string" Value="@("RADIOCALLSIGN")">Funkrufname</MudSelectItem>
-            <MudSelectItem T="string" Value="@("TYPE")">Fahrzeugtyp</MudSelectItem>
-            <MudSelectItem T="string" Value="@("MODEL")">Modell</MudSelectItem>
-            <MudSelectItem T="string" Value="@("STATUS")">Status</MudSelectItem>
-            <MudSelectItem T="string" Value="@("INSPECTIONDUE")">HU fällig am</MudSelectItem>
-            <MudSelectItem T="string" Value="@("MAINTENANCEDUE")">Wartung fällig am</MudSelectItem>
-        </MudSelect>
-        <MudSwitch T="bool" Label="Absteigend" Value="@Descending" ValueChanged="DirectionChangedAsync" />
     </MudStack>
 
     @if (Error is not null)
@@ -56,66 +30,105 @@
     }
     else if (Error is null)
     {
-        <MudTable T="VehicleResult" Items="VehicleRows" Hover="true" Dense="true" Breakpoint="Breakpoint.Sm">
-            <HeaderContent>
-                <MudTh>Bild</MudTh><MudTh>Kennzeichen</MudTh><MudTh>Funkrufname</MudTh><MudTh>Typ</MudTh>
-                <MudTh>Hersteller / Modell</MudTh><MudTh>Kilometerstand</MudTh><MudTh>Status</MudTh>
-                <MudTh>HU fällig am</MudTh><MudTh>Wartung fällig am</MudTh><MudTh>Aktionen</MudTh>
-            </HeaderContent>
-            <RowTemplate Context="vehicle">
-                <MudTd DataLabel="Bild">
-                    @if (!string.IsNullOrWhiteSpace(vehicle.ImageUrl))
-                    {
-                        <img src="@vehicle.ImageUrl" alt="Bild für @vehicle.LicensePlate" width="56" height="56" style="object-fit:cover;border-radius:4px" />
-                    }
-                </MudTd>
-                <MudTd DataLabel="Kennzeichen">@vehicle.LicensePlate</MudTd>
-                <MudTd DataLabel="Funkrufname">@vehicle.RadioCallSign</MudTd>
-                <MudTd DataLabel="Typ">@vehicle.VehicleType</MudTd>
-                <MudTd DataLabel="Hersteller / Modell">@vehicle.Manufacturer @vehicle.Model</MudTd>
-                <MudTd DataLabel="Kilometerstand">@vehicle.CurrentMileage.ToString("N0", GermanCulture) km</MudTd>
-                <MudTd DataLabel="Status">@StatusText(vehicle.Status)</MudTd>
-                <MudTd DataLabel="HU fällig am">@FormatDate(vehicle.NextTechnicalInspectionDueDate)</MudTd>
-                <MudTd DataLabel="Wartung fällig am">@FormatDate(vehicle.NextMaintenanceDueDate)</MudTd>
-                <MudTd DataLabel="Aktionen">
-                    <MudStack Row="true" Spacing="1" Class="table-actions">
-                        <MudButton Href="@($"/vehicles/{vehicle.Id}")" Size="Size.Small">Details</MudButton>
-                        <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
-                            <Authorized>
-                                @if (!vehicle.IsDecommissioned)
-                                {
-                                    <MudButton Href="@($"/vehicles/{vehicle.Id}/edit")" Size="Size.Small">Bearbeiten</MudButton>
-                                }
-                            </Authorized>
-                        </AuthorizeView>
-                    </MudStack>
-                </MudTd>
-            </RowTemplate>
+        <MudDataGrid T="VehicleResult" Items="VehicleRows" Filterable="true" FilterMode="DataGridFilterMode.ColumnFilterMenu" QuickFilter="QuickFilter"
+                     Hover="true" Dense="true" Breakpoint="Breakpoint.Sm" HorizontalScrollbar="true" Height="60vh" FixedHeader="true" @bind-CurrentPage="CurrentPage">
+            <ToolBarContent>
+                <MudText Typo="Typo.h6">Fahrzeugliste</MudText>
+                <MudSpacer />
+                <MudTextField T="string" Label="Suche" Value="@SearchText" ValueChanged="SearchChangedAsync" Immediate="true" MaxLength="200" />
+            </ToolBarContent>
+            <Columns>
+                <TemplateColumn Title="Bild" Sortable="false" Filterable="false">
+                    <CellTemplate Context="cell">
+                        @if (!string.IsNullOrWhiteSpace(cell.Item.ImageUrl))
+                        {
+                            <MudLink OnClick="@(() => OpenDetailsDialogAsync(cell.Item.Id))">
+                                <img src="@cell.Item.ImageUrl" alt="Bild für @cell.Item.LicensePlate" width="56" height="56" style="object-fit:cover;border-radius:4px" />
+                            </MudLink>
+                        }
+                    </CellTemplate>
+                </TemplateColumn>
+                <PropertyColumn Property="vehicle => vehicle.LicensePlate" Title="Kennzeichen">
+                    <CellTemplate Context="cell"><MudLink OnClick="@(() => OpenDetailsDialogAsync(cell.Item.Id))">@cell.Item.LicensePlate</MudLink></CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="vehicle => vehicle.RadioCallSign" Title="Funkrufname">
+                    <CellTemplate Context="cell"><MudLink OnClick="@(() => OpenDetailsDialogAsync(cell.Item.Id))">@cell.Item.RadioCallSign</MudLink></CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="vehicle => vehicle.VehicleType" Title="Typ">
+                    <FilterTemplate Context="filter">
+                        <MudSelect T="string" Label="Fahrzeugtyp" Clearable="true"
+                                   Value="@GetSelectedVehicleType(filter)"
+                                   ValueChanged="@(type => ApplyVehicleTypeFilterAsync(filter, type))">
+                            @foreach (var type in VehicleTypeOptions)
+                            {
+                                <MudSelectItem T="string" Value="@type">@type</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </FilterTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="vehicle => vehicle.Manufacturer" Title="Hersteller / Modell">
+                    <CellTemplate Context="cell">@cell.Item.Manufacturer @cell.Item.Model</CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="vehicle => vehicle.CurrentMileage" Title="Kilometerstand">
+                    <CellTemplate Context="cell">@cell.Item.CurrentMileage.ToString("N0", GermanCulture) km</CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="vehicle => vehicle.Status" Title="Status">
+                    <CellTemplate Context="cell">
+                        <MudTooltip Text="@StatusText(cell.Item.Status)">
+                            <MudIcon Icon="@StatusIcon(cell.Item.Status)" Color="@StatusColor(cell.Item.Status)" aria-label="@StatusText(cell.Item.Status)" />
+                        </MudTooltip>
+                    </CellTemplate>
+                    <FilterTemplate Context="filter">
+                        <MudSelect T="VehicleStatus?" Label="Status" Clearable="true"
+                                   Value="@GetSelectedStatus(filter)"
+                                   ValueChanged="@(status => ApplyStatusFilterAsync(filter, status))">
+                            @foreach (var status in Enum.GetValues<VehicleStatus>())
+                            {
+                                <MudSelectItem T="VehicleStatus?" Value="@((VehicleStatus?)status)">@StatusText(status)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </FilterTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="vehicle => vehicle.NextTechnicalInspectionDueDate" Title="HU fällig am">
+                    <CellTemplate Context="cell">@FormatDate(cell.Item.NextTechnicalInspectionDueDate)</CellTemplate>
+                </PropertyColumn>
+                <PropertyColumn Property="vehicle => vehicle.NextMaintenanceDueDate" Title="Wartung fällig am">
+                    <CellTemplate Context="cell">@FormatDate(cell.Item.NextMaintenanceDueDate)</CellTemplate>
+                </PropertyColumn>
+                <TemplateColumn Title="Aktionen" Sortable="false" Filterable="false" StickyRight="true">
+                    <CellTemplate Context="cell">
+                        <MudStack Row="true" Spacing="1" Class="table-actions">
+                            <AuthorizeView Policy="@PermissionCatalog.VehiclesManage">
+                                <Authorized>
+                                    @if (!cell.Item.IsDecommissioned)
+                                    {
+                                        <MudIconButton OnClick="@(() => OpenEditDialogAsync(cell.Item.Id))" Icon="@Icons.Material.Filled.Edit" aria-label="Bearbeiten" Size="Size.Small" />
+                                    }
+                                </Authorized>
+                            </AuthorizeView>
+                        </MudStack>
+                    </CellTemplate>
+                </TemplateColumn>
+            </Columns>
             <NoRecordsContent><MudText Class="pa-4">Keine Fahrzeuge gefunden.</MudText></NoRecordsContent>
-        </MudTable>
-        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-            <MudButton Disabled="@(PageNumber <= 1)" OnClick="PreviousPageAsync">Zurück</MudButton>
-            <MudText>Seite @PageNumber von @TotalPages (@TotalCount Fahrzeuge)</MudText>
-            <MudButton Disabled="@(PageNumber >= TotalPages)" OnClick="NextPageAsync">Weiter</MudButton>
-        </MudStack>
+            <PagerContent>
+                <MudDataGridPager T="VehicleResult" PageSizeOptions="@(new int[] { 25, 50, 100 })" />
+            </PagerContent>
+        </MudDataGrid>
     }
 </MudStack>
 
 @code {
     private static readonly CultureInfo GermanCulture = CultureInfo.GetCultureInfo("de-DE");
-    private const int PageSize = 50;
+    private const int QueryPageSize = 200;
 
     [PersistentState] public string? SearchText { get; set; }
-    [PersistentState] public VehicleStatus? Status { get; set; }
-    [PersistentState] public Guid? VehicleTypeId { get; set; }
-    [PersistentState] public string? SortBy { get; set; }
-    [PersistentState] public bool Descending { get; set; }
-    [PersistentState] public int PageNumber { get; set; }
+    [PersistentState] public int CurrentPage { get; set; }
 
     private IReadOnlyList<VehicleResult> VehicleRows { get; set; } = [];
-    private IReadOnlyList<VehicleTypeResult> VehicleTypes { get; set; } = [];
-    private int TotalCount { get; set; }
-    private int TotalPages => Math.Max(1, (int)Math.Min(100_000L, ((long)TotalCount + PageSize - 1) / PageSize));
+    private IEnumerable<string> VehicleTypeOptions => VehicleRows.Select(vehicle => vehicle.VehicleType)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(type => type, StringComparer.CurrentCultureIgnoreCase);
     private bool IsLoading { get; set; }
     private string? Error { get; set; }
     private int _loadVersion;
@@ -124,8 +137,7 @@
 
     protected override Task OnInitializedAsync()
     {
-        SortBy ??= "LICENSEPLATE";
-        PageNumber = Math.Clamp(PageNumber, 1, 100_000);
+        CurrentPage = Math.Max(0, CurrentPage);
         _refreshTimer = new Timer(_ =>
         {
             _ = InvokeAsync(async () =>
@@ -135,25 +147,7 @@
                 StateHasChanged();
             });
         }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-        return InitializeAsync();
-    }
-
-    private async Task InitializeAsync()
-    {
-        try
-        {
-            var result = await Mediator.QueryAsync(new GetVehicleTypesQuery());
-            if (result.IsSuccess && result.Value is not null)
-            {
-                VehicleTypes = result.Value;
-            }
-        }
-        catch (Exception)
-        {
-            VehicleTypes = [];
-        }
-
-        await LoadAsync();
+        return LoadAsync();
     }
 
     private async Task LoadAsync()
@@ -163,26 +157,31 @@
         Error = null;
         try
         {
-            var result = await Mediator.QueryAsync(new GetVehiclesQuery(
-                SearchText, Status, VehicleTypeId, SortBy, Descending, PageNumber, PageSize));
-            if (_disposed || version != _loadVersion) return;
-            if (result.IsSuccess && result.Value is not null)
+            var vehicles = new List<VehicleResult>();
+            var pageNumber = 1;
+            var totalCount = 0;
+            while (true)
             {
-                TotalCount = result.Value.TotalCount;
-                if (PageNumber > TotalPages)
+                var result = await Mediator.QueryAsync(new GetVehiclesQuery(PageNumber: pageNumber, PageSize: QueryPageSize));
+                if (_disposed || version != _loadVersion) return;
+                if (!result.IsSuccess || result.Value is null)
                 {
-                    PageNumber = TotalPages;
-                    await LoadAsync();
+                    VehicleRows = [];
+                    Error = result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugliste konnte nicht geladen werden.";
                     return;
                 }
 
-                VehicleRows = result.Value.Vehicles;
+                totalCount = result.Value.TotalCount;
+                vehicles.AddRange(result.Value.Vehicles);
+                if (vehicles.Count >= totalCount || result.Value.Vehicles.Count == 0 || pageNumber >= 100_000)
+                {
+                    break;
+                }
+
+                pageNumber++;
             }
-            else
-            {
-                VehicleRows = [];
-                Error = result.Errors.FirstOrDefault()?.Message ?? "Die Fahrzeugliste konnte nicht geladen werden.";
-            }
+
+            VehicleRows = vehicles;
         }
         catch (Exception)
         {
@@ -196,14 +195,88 @@
         }
     }
 
-    private Task FilterChangedAsync() { PageNumber = 1; return LoadAsync(); }
-    private Task SearchChangedAsync(string value) { SearchText = value; return FilterChangedAsync(); }
-    private Task StatusChangedAsync(VehicleStatus? value) { Status = value; return FilterChangedAsync(); }
-    private Task VehicleTypeChangedAsync(Guid? value) { VehicleTypeId = value; return FilterChangedAsync(); }
-    private Task SortChangedAsync(string value) { SortBy = value; return FilterChangedAsync(); }
-    private Task DirectionChangedAsync(bool value) { Descending = value; return FilterChangedAsync(); }
-    private Task PreviousPageAsync() { if (PageNumber > 1) PageNumber--; return LoadAsync(); }
-    private Task NextPageAsync() { if (PageNumber < TotalPages) PageNumber++; return LoadAsync(); }
+    private Task SearchChangedAsync(string value)
+    {
+        SearchText = value;
+        CurrentPage = 0;
+        return Task.CompletedTask;
+    }
+
+    private bool QuickFilter(VehicleResult vehicle) =>
+        string.IsNullOrWhiteSpace(SearchText)
+        || string.Join(' ', vehicle.LicensePlate, vehicle.RadioCallSign, vehicle.VehicleType,
+                vehicle.Manufacturer, vehicle.Model)
+            .Contains(SearchText.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static VehicleStatus? GetSelectedStatus(FilterContext<VehicleResult> filter) =>
+        filter.FilterDefinition?.Value is VehicleStatus status ? status : null;
+
+    private static Task ApplyStatusFilterAsync(FilterContext<VehicleResult> filter, VehicleStatus? status)
+    {
+        if (filter.FilterDefinition is not FilterDefinition<VehicleResult> definition)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (!status.HasValue)
+        {
+            return filter.Actions.ClearFilterAsync(definition);
+        }
+
+        var selectedStatus = status.Value;
+        definition.Value = selectedStatus;
+        definition.FilterFunction = vehicle => vehicle.Status == selectedStatus;
+        return filter.Actions.ApplyFilterAsync(definition);
+    }
+
+    private static string? GetSelectedVehicleType(FilterContext<VehicleResult> filter) =>
+        filter.FilterDefinition?.Value as string;
+
+    private static Task ApplyVehicleTypeFilterAsync(FilterContext<VehicleResult> filter, string? vehicleType)
+    {
+        if (filter.FilterDefinition is not FilterDefinition<VehicleResult> definition)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (string.IsNullOrWhiteSpace(vehicleType))
+        {
+            return filter.Actions.ClearFilterAsync(definition);
+        }
+
+        definition.Value = vehicleType;
+        definition.FilterFunction = vehicle => vehicle.VehicleType == vehicleType;
+        return filter.Actions.ApplyFilterAsync(definition);
+    }
+
+    private async Task OpenDetailsDialogAsync(Guid vehicleId)
+    {
+        var dialog = await DialogService.ShowAsync<VehicleDetailsDialog>(
+            "Fahrzeug",
+            new DialogParameters { [nameof(VehicleDetailsDialog.Id)] = vehicleId },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: true })
+        {
+            await OpenEditDialogAsync(vehicleId);
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task OpenEditDialogAsync(Guid vehicleId)
+    {
+        var dialog = await DialogService.ShowAsync<VehicleEditDialog>(
+            "Fahrzeug bearbeiten",
+            new DialogParameters { [nameof(VehicleEditDialog.Id)] = vehicleId },
+            new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
 
     private static string FormatDate(DateOnly? date) =>
         date?.ToString("dd.MM.yyyy", GermanCulture) ?? "Nicht festgelegt";
@@ -215,6 +288,24 @@
         VehicleStatus.Locked => "In Werkstatt / Gesperrt",
         VehicleStatus.Decommissioned => "Ausgemustert",
         _ => status.ToString()
+    };
+
+    private static string StatusIcon(VehicleStatus status) => status switch
+    {
+        VehicleStatus.Operational => Icons.Material.Filled.CheckCircle,
+        VehicleStatus.ConditionallyOperational => Icons.Material.Filled.Schedule,
+        VehicleStatus.Locked => Icons.Material.Filled.Lock,
+        VehicleStatus.Decommissioned => Icons.Material.Filled.Block,
+        _ => Icons.Material.Filled.HelpOutline
+    };
+
+    private static Color StatusColor(VehicleStatus status) => status switch
+    {
+        VehicleStatus.Operational => Color.Success,
+        VehicleStatus.ConditionallyOperational => Color.Warning,
+        VehicleStatus.Locked => Color.Error,
+        VehicleStatus.Decommissioned => Color.Default,
+        _ => Color.Default
     };
 
     public void Dispose()

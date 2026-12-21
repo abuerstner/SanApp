@@ -67,6 +67,65 @@ public sealed class VehicleTests
     }
 
     [Fact]
+    public void Trip_records_store_required_details_and_update_current_mileage()
+    {
+        var vehicle = CreateVehicle(currentMileage: 10_000);
+        var startedAt = new DateTime(2026, 12, 15, 8, 30, 0);
+        var endedAt = new DateTime(2026, 12, 15, 9, 15, 0);
+
+        var recorded = vehicle.TryRecordTrip(startedAt, endedAt, 10_025, "Max Mustermann", "Patiententransport", out var trip);
+
+        Assert.True(recorded);
+        Assert.NotNull(trip);
+        Assert.Equal(startedAt, trip.StartedAt);
+        Assert.Equal(endedAt, trip.EndedAt);
+        Assert.Equal(10_025, trip.EndMileage);
+        Assert.Equal("Max Mustermann", trip.Driver);
+        Assert.Equal("Patiententransport", trip.Reason);
+        Assert.Equal(10_025, vehicle.CurrentMileage);
+        Assert.Equal(2, vehicle.MileageReadings.Count);
+    }
+
+    [Fact]
+    public void Trip_records_reject_invalid_details_overlaps_and_mileage_regressions()
+    {
+        var vehicle = CreateVehicle(currentMileage: 10_000);
+        var startedAt = new DateTime(2026, 12, 15, 8, 30, 0);
+        var endedAt = new DateTime(2026, 12, 15, 9, 15, 0);
+        Assert.True(vehicle.TryRecordTrip(startedAt, endedAt, 10_025, "Max Mustermann", "Patiententransport", out _));
+
+        Assert.False(vehicle.TryRecordTrip(endedAt, startedAt, 10_026, "Fahrerin", "Rückfahrt", out var trip));
+        Assert.Null(trip);
+        Assert.False(vehicle.TryRecordTrip(startedAt.AddMinutes(30), endedAt.AddMinutes(30), 10_026, "Fahrerin", "Doppelte Fahrt", out trip));
+        Assert.Null(trip);
+        Assert.False(vehicle.TryRecordTrip(endedAt, endedAt.AddMinutes(30), 10_024, "Fahrerin", "Fahrt", out trip));
+        Assert.Null(trip);
+        Assert.False(vehicle.TryRecordTrip(endedAt, endedAt.AddMinutes(30), 10_026, " ", "Fahrt", out trip));
+        Assert.Null(trip);
+
+        Assert.Single(vehicle.TripRecords);
+        Assert.Equal(10_025, vehicle.CurrentMileage);
+    }
+
+    [Fact]
+    public void Trip_records_store_wall_clock_times_without_a_timezone_kind()
+    {
+        var vehicle = CreateVehicle(currentMileage: 10_000);
+
+        Assert.True(vehicle.TryRecordTrip(
+            new DateTime(2026, 12, 15, 8, 30, 0, DateTimeKind.Local),
+            new DateTime(2026, 12, 15, 9, 15, 0, DateTimeKind.Local),
+            10_025,
+            "Max Mustermann",
+            "Patiententransport",
+            out var trip));
+
+        Assert.NotNull(trip);
+        Assert.Equal(DateTimeKind.Unspecified, trip.StartedAt.Kind);
+        Assert.Equal(DateTimeKind.Unspecified, trip.EndedAt.Kind);
+    }
+
+    [Fact]
     public void Maintenance_records_update_the_matching_due_date_and_mileage()
     {
         var vehicle = CreateVehicle(

@@ -6,6 +6,7 @@ using Cortex.Mediator.Commands;
 using Cortex.Mediator.Queries;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Services;
@@ -37,10 +38,206 @@ public sealed class VehiclePagesTests
 
         Assert.Contains("Fahrzeuge", page.Markup);
         Assert.Contains("src=\"/pictures/RTW.jpeg\"", page.Markup);
+        var vehicleLinks = page.FindComponents<MudLink>();
+        Assert.Equal(3, vehicleLinks.Count);
+        Assert.Contains(vehicleLinks, link => link.Markup.Contains("B-1234", StringComparison.Ordinal));
+        Assert.Contains(vehicleLinks, link => link.Markup.Contains("Rotkreuz 1/83-1", StringComparison.Ordinal));
+        Assert.All(vehicleLinks, link => Assert.True(link.Instance.OnClick.HasDelegate));
+        Assert.DoesNotContain(page.FindAll("a"), link => link.TextContent.Trim() == "Details");
         Assert.Contains("Bedingt einsatzbereit", page.Markup);
         Assert.Contains("HU fällig am", page.Markup);
         Assert.Contains("15.06.2027", page.Markup);
         Assert.Single(queries);
+    }
+
+    [Fact]
+    public async Task Vehicle_grid_uses_column_filter_menus_and_integrated_paging()
+    {
+        await using var context = CreateContext();
+        var queries = new List<GetVehiclesQuery>();
+        context.Services.AddSingleton(CreateMediator(queries: queries).Object);
+
+        var page = context.Render<VehiclesPage>();
+        var grid = page.FindComponent<MudDataGrid<VehicleResult>>();
+        var typeColumn = Assert.Single(page.FindComponents<PropertyColumn<VehicleResult, string>>(),
+            column => column.Instance.Title == "Typ");
+        var statusColumn = Assert.Single(page.FindComponents<PropertyColumn<VehicleResult, VehicleStatus>>(),
+            column => column.Instance.Title == "Status");
+
+        Assert.True(grid.Instance.Filterable);
+        Assert.Equal(DataGridFilterMode.ColumnFilterMenu, grid.Instance.FilterMode);
+        Assert.Equal("60vh", grid.Instance.Height);
+        Assert.True(grid.Instance.FixedHeader);
+        Assert.NotNull(typeColumn.Instance.FilterTemplate);
+        Assert.NotNull(statusColumn.Instance.FilterTemplate);
+        Assert.Single(page.FindComponents<MudDataGridPager<VehicleResult>>());
+        Assert.DoesNotContain("Sortieren nach", page.Markup);
+
+        var query = Assert.Single(queries);
+        Assert.Null(query.SearchText);
+        Assert.Null(query.Status);
+        Assert.Null(query.VehicleTypeId);
+        Assert.Null(query.SortBy);
+        Assert.Equal(1, query.PageNumber);
+        Assert.Equal(200, query.PageSize);
+    }
+
+    [Fact]
+    public async Task Vehicle_grid_loads_all_result_pages_and_applies_quick_search_locally()
+    {
+        await using var context = CreateContext();
+        var vehicles = Enumerable.Range(1, 201)
+            .Select(index => CreateVehicleResult() with
+            {
+                Id = Guid.NewGuid(),
+                LicensePlate = $"B-{index:0000}"
+            })
+            .ToArray();
+        var queries = new List<GetVehiclesQuery>();
+        context.Services.AddSingleton(CreateMediator(queries: queries, vehicles: vehicles).Object);
+
+        var page = context.Render<VehiclesPage>();
+        var grid = page.FindComponent<MudDataGrid<VehicleResult>>();
+
+        Assert.Equal(new[] { 1, 2 }, queries.Select(query => query.PageNumber));
+        Assert.All(queries, query =>
+        {
+            Assert.Null(query.SearchText);
+            Assert.Null(query.Status);
+            Assert.Null(query.VehicleTypeId);
+            Assert.Null(query.SortBy);
+            Assert.Equal(200, query.PageSize);
+        });
+        Assert.Equal(201, grid.Instance.Items!.Count());
+        Assert.True(grid.Instance.QuickFilter!(vehicles[0]));
+
+        var search = page.FindComponents<MudTextField<string>>().Single(field => field.Instance.Label == "Suche");
+        await page.InvokeAsync(() => search.Instance.ValueChanged.InvokeAsync("not-found"));
+
+        Assert.False(grid.Instance.QuickFilter!(vehicles[0]));
+        Assert.Equal(2, queries.Count);
+    }
+
+    [Theory]
+    [InlineData(VehicleStatus.Operational, Color.Success, "Einsatzbereit")]
+    [InlineData(VehicleStatus.ConditionallyOperational, Color.Warning, "Bedingt einsatzbereit")]
+    [InlineData(VehicleStatus.Locked, Color.Error, "In Werkstatt / Gesperrt")]
+    [InlineData(VehicleStatus.Decommissioned, Color.Default, "Ausgemustert")]
+    public async Task Vehicle_list_shows_status_icon_with_matching_color_and_tooltip(
+        VehicleStatus status,
+        Color expectedColor,
+        string expectedStatusText)
+    {
+        await using var context = CreateContext();
+        context.Services.AddSingleton(CreateMediator(vehicleStatus: status).Object);
+
+        var page = context.Render<VehiclesPage>();
+
+        var tooltip = Assert.Single(page.FindComponents<MudTooltip>());
+        var icon = tooltip.FindComponent<MudIcon>();
+        Assert.Equal(expectedStatusText, tooltip.Instance.Text);
+        Assert.Equal(expectedColor, icon.Instance.Color);
+    }
+
+    [Fact]
+    public async Task Vehicle_details_link_opens_a_dialog_without_navigating()
+    {
+        await using var context = CreateContext();
+        context.Services.AddSingleton(CreateMediator().Object);
+
+        var page = context.Render<VehiclesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var detailsLink = page.FindComponents<MudLink>().First();
+        var openTask = page.InvokeAsync(() => detailsLink.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Fahrtenbuch", provider.Markup);
+            Assert.Contains("Schließen", provider.Markup);
+            Assert.DoesNotContain("Zur Übersicht", provider.Markup);
+        });
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Schließen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Vehicle_edit_action_opens_a_dialog_that_can_be_cancelled_without_navigating()
+    {
+        await using var context = CreateContext(manage: true);
+        context.Services.AddSingleton(CreateMediator().Object);
+
+        var page = context.Render<VehiclesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var editButton = page.FindComponents<MudIconButton>()
+            .Single(button => button.Instance.Icon == Icons.Material.Filled.Edit);
+        var openTask = page.InvokeAsync(() => editButton.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Fahrzeug bearbeiten", provider.Markup);
+            Assert.Contains("Speichern", provider.Markup);
+        });
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+    }
+
+    [Fact]
+    public async Task Edit_from_vehicle_details_dialog_replaces_it_with_edit_dialog()
+    {
+        await using var context = CreateContext(manage: true);
+        context.Services.AddSingleton(CreateMediator().Object);
+
+        var page = context.Render<VehiclesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var detailsLink = page.FindComponents<MudLink>().First();
+        var openTask = page.InvokeAsync(() => detailsLink.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+        provider.WaitForAssertion(() => Assert.Contains("Fahrtenbuch", provider.Markup));
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Bearbeiten").ClickAsync();
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Fahrzeug bearbeiten", provider.Markup);
+            Assert.Contains("Speichern", provider.Markup);
+            Assert.DoesNotContain("Fahrtenbuch", provider.Markup);
+            Assert.Single(provider.FindAll(".mud-dialog"));
+        });
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Abbrechen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+    }
+
+    [Fact]
+    public async Task Vehicle_edit_dialog_closes_after_successful_save()
+    {
+        await using var context = CreateContext(manage: true);
+        var mediator = CreateMediator();
+        context.Services.AddSingleton(mediator.Object);
+
+        var page = context.Render<VehiclesPage>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var editButton = page.FindComponents<MudIconButton>()
+            .Single(button => button.Instance.Icon == Icons.Material.Filled.Edit);
+        var openTask = page.InvokeAsync(() => editButton.Instance.OnClick.InvokeAsync(new MouseEventArgs()));
+        provider.WaitForAssertion(() => Assert.Contains("Speichern", provider.Markup));
+
+        await provider.FindComponent<VehicleForm>().Find("form").SubmitAsync();
+        await openTask;
+
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<VehicleResult>>>(command => command is UpdateVehicleCommand),
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
     }
 
     [Fact]
@@ -50,26 +247,98 @@ public sealed class VehiclePagesTests
         context.Services.AddSingleton(CreateMediator().Object);
 
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+        page.Instance.ActiveTabIndex = 2;
+        page.Render();
 
         Assert.Single(page.FindComponents<MudPopoverProvider>());
+        Assert.Contains("Fahrtenbuch", page.Markup);
+        Assert.Contains("Fahrt erfassen", page.Markup);
+        Assert.Contains("vehicle-detail-header", page.Markup);
+        Assert.Contains("vehicle-detail-type", page.Markup);
+        Assert.Contains("RTW", page.Markup);
+        Assert.Contains("vehicle-properties", page.Markup);
+        Assert.True(page.Markup.IndexOf("vehicle-detail-type", StringComparison.Ordinal) <
+                    page.Markup.IndexOf("vehicle-detail-image", StringComparison.Ordinal));
+        Assert.DoesNotContain("vehicle-detail-image-container", page.Markup);
+    }
+
+    [Theory]
+    [InlineData(VehicleStatus.Operational, Severity.Success, "Einsatzbereit")]
+    [InlineData(VehicleStatus.ConditionallyOperational, Severity.Warning, "Bedingt einsatzbereit")]
+    [InlineData(VehicleStatus.Locked, Severity.Error, "In Werkstatt / Gesperrt")]
+    [InlineData(VehicleStatus.Decommissioned, Severity.Normal, "Ausgemustert")]
+    public async Task Vehicle_details_show_status_in_alert_with_matching_severity(
+        VehicleStatus status,
+        Severity expectedSeverity,
+        string expectedStatusText)
+    {
+        await using var context = CreateContext();
+        context.Services.AddSingleton(CreateMediator(vehicleStatus: status).Object);
+
+        var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+
+        var alert = Assert.Single(page.FindComponents<MudAlert>());
+        Assert.Equal(expectedSeverity, alert.Instance.Severity);
+        Assert.Contains($"Status: {expectedStatusText}", alert.Markup);
     }
 
     [Fact]
-    public async Task Restored_list_filters_are_used_for_first_query()
+    public async Task Vehicle_details_opens_a_trip_dialog_and_saves_the_log_entry()
+    {
+        await using var context = CreateContext(manage: true);
+        var mediator = CreateMediator();
+        context.Services.AddSingleton(mediator.Object);
+        var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+        page.Instance.ActiveTabIndex = 2;
+        page.Render();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var openTask = page.InvokeAsync(() => ClickAsync(page, "Fahrt erfassen"));
+
+        provider.WaitForAssertion(() => Assert.Contains("Fahrtgrund", provider.Markup));
+        var dialog = provider.FindComponent<VehicleTripDialog>();
+        dialog.Instance.Form = new VehicleTripDialog.TripFormModel
+        {
+            StartedAt = new DateTime(2026, 12, 15, 8, 0, 0),
+            EndedAt = new DateTime(2026, 12, 15, 9, 0, 0),
+            EndMileage = 12_350,
+            Driver = "Max Mustermann",
+            Reason = "Patiententransport"
+        };
+        dialog.Render();
+
+        await ClickAsync(dialog, "Fahrt speichern");
+        await openTask;
+
+        mediator.Verify(service => service.SendCommandAsync(
+            It.Is<ICommand<OperationResult<VehicleTripResult>>>(command =>
+                command.GetType() == typeof(RecordVehicleTripCommand)
+                && ((RecordVehicleTripCommand)command).VehicleId == VehicleId
+                && ((RecordVehicleTripCommand)command).EndMileage == 12_350
+                && ((RecordVehicleTripCommand)command).Driver == "Max Mustermann"
+                && ((RecordVehicleTripCommand)command).Reason == "Patiententransport"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Contains("Die Fahrt wurde im Fahrtenbuch gespeichert.", page.Markup);
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public async Task Restored_search_text_is_applied_locally_after_the_unfiltered_initial_query()
     {
         await using var context = CreateContext();
         var queries = new List<GetVehiclesQuery>();
-        context.Services.AddSingleton(CreateMediator(queries: queries, totalCount: 100).Object);
+        var vehicle = CreateVehicleResult();
+        context.Services.AddSingleton(CreateMediator(queries: queries, vehicles: [vehicle]).Object);
 
-        context.Render<RestoredVehiclesPage>();
+        var page = context.Render<RestoredVehiclesPage>();
 
         var query = Assert.Single(queries);
-        Assert.Equal("RTW", query.SearchText);
-        Assert.Equal(VehicleStatus.Locked, query.Status);
-        Assert.Equal(VehicleTypeId, query.VehicleTypeId);
-        Assert.Equal("TYPE", query.SortBy);
-        Assert.True(query.Descending);
-        Assert.Equal(2, query.PageNumber);
+        Assert.Null(query.SearchText);
+        Assert.Null(query.Status);
+        Assert.Null(query.VehicleTypeId);
+        Assert.Null(query.SortBy);
+        Assert.Equal(1, query.PageNumber);
+        Assert.Equal(200, query.PageSize);
+        Assert.True(page.FindComponent<MudDataGrid<VehicleResult>>().Instance.QuickFilter!(vehicle));
     }
 
     [Fact]
@@ -188,24 +457,43 @@ public sealed class VehiclePagesTests
         Assert.Contains("Fahrzeugtyp", page.Markup);
         Assert.Contains("Nächste HU / TÜV fällig am", page.Markup);
         Assert.Contains("Aktueller Kilometerstand", page.Markup);
+        Assert.Contains("vehicle-form-header", page.Markup);
+        Assert.Contains("vehicle-form-properties", page.Markup);
     }
 
     [Fact]
-    public async Task Maintenance_form_sends_historic_record_and_refreshes_vehicle_detail()
+    public async Task Vehicle_form_denies_users_without_management_permission()
+    {
+        await using var context = CreateContext();
+        context.Services.AddSingleton(CreateMediator().Object);
+
+        var page = context.Render<VehicleForm>();
+
+        page.WaitForAssertion(() => Assert.Contains("Sie sind nicht berechtigt, dieses Formular zu öffnen.", page.Markup));
+        Assert.DoesNotContain("Kennzeichen", page.Markup);
+    }
+
+    [Fact]
+    public async Task Maintenance_form_opens_in_a_dialog_and_saves_historic_record()
     {
         await using var context = CreateContext(manage: true, maintain: true);
         var mediator = CreateMediator();
         context.Services.AddSingleton(mediator.Object);
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
+        var provider = page.FindComponent<MudDialogProvider>();
+        var openTask = page.InvokeAsync(() => ClickAsync(page, "Eintrag erfassen"));
 
-        await ClickAsync(page, "Eintrag erfassen");
-        page.Instance.MaintenanceForm!.Type = VehicleMaintenanceType.TechnicalInspection;
-        page.Instance.MaintenanceForm.PerformedDate = new DateTime(2026, 12, 15);
-        page.Instance.MaintenanceForm.Workshop = "Prüfstelle Nord";
-        page.Instance.MaintenanceForm.MileageAtRecord = 12345;
-        page.Instance.MaintenanceForm.OutcomeAndNotes = "Bestanden";
-        page.Instance.MaintenanceForm.NextDueDate = new DateTime(2028, 12, 15);
-        await ClickAsync(page, "Eintrag speichern");
+        provider.WaitForAssertion(() => Assert.Contains("Wartung / HU erfassen", provider.Markup));
+        var dialog = provider.FindComponent<VehicleMaintenanceDialog>();
+        dialog.Instance.Form.Type = VehicleMaintenanceType.TechnicalInspection;
+        dialog.Instance.Form.PerformedDate = new DateTime(2026, 12, 15);
+        dialog.Instance.Form.Workshop = "Prüfstelle Nord";
+        dialog.Instance.Form.MileageAtRecord = 12345;
+        dialog.Instance.Form.OutcomeAndNotes = "Bestanden";
+        dialog.Instance.Form.NextDueDate = new DateTime(2028, 12, 15);
+        dialog.Render();
+        await ClickAsync(dialog, "Eintrag speichern");
+        await openTask;
 
         mediator.Verify(service => service.SendCommandAsync(
             It.Is<ICommand<OperationResult<VehicleMaintenanceResult>>>(command =>
@@ -215,22 +503,29 @@ public sealed class VehiclePagesTests
                 && ((RecordVehicleMaintenanceCommand)command).MileageAtRecord == 12345),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Contains("Der Wartungs- oder Prüfeintrag wurde gespeichert.", page.Markup);
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
     }
 
     [Fact]
-    public async Task Vehicle_detail_can_assign_a_device_from_its_device_tab()
+    public async Task Vehicle_detail_opens_device_assignment_in_a_dialog()
     {
         await using var context = CreateContext(manage: true);
         var device = CreateMedicalDeviceResult();
         var mediator = CreateMediator(assignableDevices: [device]);
         context.Services.AddSingleton(mediator.Object);
         var page = context.Render<VehicleDetails>(parameters => parameters.Add(component => component.Id, VehicleId));
-
-        page.Instance.ActiveTabIndex = 2;
+        page.Instance.ActiveTabIndex = 3;
         page.Render();
-        await ClickAsync(page, "Gerät zuweisen oder umhängen");
-        page.Instance.SelectedMedicalDeviceId = device.Id;
-        await ClickAsync(page, "Zuweisung speichern");
+        var provider = page.FindComponent<MudDialogProvider>();
+        var openTask = page.InvokeAsync(() => ClickAsync(page, "Gerät zuweisen oder umhängen"));
+
+        provider.WaitForAssertion(() => Assert.Contains("Verlastetes Gerät erfassen", provider.Markup));
+        var dialog = provider.FindComponent<VehicleDeviceAssignmentDialog>();
+        dialog.WaitForAssertion(() => Assert.NotNull(dialog.FindComponent<MudSelect<Guid?>>()));
+        dialog.Instance.SelectedMedicalDeviceId = device.Id;
+        dialog.Render();
+        await ClickAsync(dialog, "Zuweisung speichern");
+        await openTask;
 
         mediator.Verify(service => service.SendCommandAsync(
             It.Is<ICommand<OperationResult<VehicleResult>>>(command =>
@@ -239,6 +534,7 @@ public sealed class VehiclePagesTests
                 && ((AssignMedicalDeviceToVehicleCommand)command).MedicalDeviceId == device.Id),
             It.IsAny<CancellationToken>()), Times.Once);
         Assert.Contains("Das Gerät wurde diesem Fahrzeug zugeordnet.", page.Markup);
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
     }
 
     [Fact]
@@ -276,17 +572,36 @@ public sealed class VehiclePagesTests
     }
 
     [Fact]
-    public void Vehicle_pages_persist_filter_tab_action_and_history_form_state()
+    public async Task Due_vehicle_action_opens_details_in_a_dialog_without_navigating()
+    {
+        await using var context = CreateContext(notifications: true);
+        context.Services.AddSingleton(CreateMediator().Object);
+
+        var page = context.Render<DueVehicles>();
+        var provider = page.FindComponent<MudDialogProvider>();
+        var openTask = page.InvokeAsync(() =>
+            page.FindAll("button").First(button => button.TextContent.Trim() == "Fahrzeug ansehen").ClickAsync());
+
+        provider.WaitForAssertion(() =>
+        {
+            Assert.Contains("Fahrtenbuch", provider.Markup);
+            Assert.Contains("Schließen", provider.Markup);
+        });
+        Assert.Equal("http://localhost/", context.Services.GetRequiredService<NavigationManager>().Uri);
+
+        await provider.FindAll("button").Single(button => button.TextContent.Trim() == "Schließen").ClickAsync();
+        await openTask;
+        provider.WaitForAssertion(() => Assert.Empty(provider.FindAll(".mud-dialog")));
+    }
+
+    [Fact]
+    public void Vehicle_pages_persist_filter_tab_action_and_mileage_form_state()
     {
         AssertPersistentState(typeof(VehiclesPage), nameof(VehiclesPage.SearchText));
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.ActiveTabIndex));
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.PendingActionValue));
-        AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.MaintenanceForm));
         AssertPersistentState(typeof(VehicleDetails), nameof(VehicleDetails.MileageForm));
         AssertPersistentState(typeof(VehicleWarningSettings), nameof(VehicleWarningSettings.WarningMonths));
-        var form = new VehicleDetails.MaintenanceFormModel { Workshop = "Entwurf", Type = VehicleMaintenanceType.Repair };
-        var serialized = System.Text.Json.JsonSerializer.Serialize(form);
-        Assert.Equal("Entwurf", System.Text.Json.JsonSerializer.Deserialize<VehicleDetails.MaintenanceFormModel>(serialized)!.Workshop);
     }
 
     private static BunitTestContext CreateContext(
@@ -311,13 +626,16 @@ public sealed class VehiclePagesTests
 
     private static Mock<IMediator> CreateMediator(
         List<GetVehiclesQuery>? queries = null,
-        int totalCount = 1,
+        int? totalCount = null,
         IReadOnlyList<MedicalDeviceResult>? assignableDevices = null,
-        int warningMonths = 2)
+        int warningMonths = 2,
+        VehicleStatus? vehicleStatus = null,
+        IReadOnlyList<VehicleResult>? vehicles = null)
     {
         var mediator = new Mock<IMediator>();
-        var vehicle = CreateVehicleResult();
-        var detail = new VehicleDetailResult(vehicle, [], [], []);
+        var vehicle = CreateVehicleResult(vehicleStatus);
+        var vehicleResults = vehicles ?? [vehicle];
+        var detail = new VehicleDetailResult(vehicle, [], [], [], []);
         var types = new[] { new VehicleTypeResult(VehicleTypeId, "RTW", true, "/pictures/RTW.jpeg") };
         mediator.Setup(service => service.SendQueryAsync<OperationResult<IReadOnlyList<VehicleTypeResult>>>(
                 It.IsAny<IQuery<OperationResult<IReadOnlyList<VehicleTypeResult>>>>(), It.IsAny<CancellationToken>()))
@@ -329,7 +647,11 @@ public sealed class VehiclePagesTests
                 var request = Assert.IsType<GetVehiclesQuery>(query);
                 queries?.Add(request);
                 return Task.FromResult(OperationResult<VehicleListResult>.Success(
-                    new VehicleListResult([vehicle], totalCount, request.PageNumber, request.PageSize)));
+                    new VehicleListResult(
+                        vehicleResults.Skip((request.PageNumber - 1) * request.PageSize).Take(request.PageSize).ToArray(),
+                        totalCount ?? vehicleResults.Count,
+                        request.PageNumber,
+                        request.PageSize)));
             });
         mediator.Setup(service => service.SendQueryAsync<OperationResult<VehicleDetailResult>>(
                 It.IsAny<IQuery<OperationResult<VehicleDetailResult>>>(), It.IsAny<CancellationToken>()))
@@ -363,6 +685,11 @@ public sealed class VehiclePagesTests
                 Guid.NewGuid(), VehicleMaintenanceType.TechnicalInspection, new DateOnly(2026, 12, 15),
                 "Prüfstelle Nord", 12345, "Bestanden", new DateOnly(2028, 12, 15))));
         mediator.Setup(service => service.SendCommandAsync(
+                It.IsAny<ICommand<OperationResult<VehicleTripResult>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OperationResult<VehicleTripResult>.Success(new VehicleTripResult(
+                Guid.NewGuid(), new DateTime(2026, 12, 15, 8, 0, 0), new DateTime(2026, 12, 15, 9, 0, 0),
+                12_350, "Max Mustermann", "Patiententransport")));
+        mediator.Setup(service => service.SendCommandAsync(
                 It.IsAny<ICommand<OperationResult<VehicleWarningSettingsResult>>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(OperationResult<VehicleWarningSettingsResult>.Success(new VehicleWarningSettingsResult(warningMonths)));
         return mediator;
@@ -376,7 +703,7 @@ public sealed class VehiclePagesTests
     private static void AssertPersistentState(Type componentType, string propertyName) =>
         Assert.NotNull(componentType.GetProperty(propertyName)?.GetCustomAttribute<PersistentStateAttribute>());
 
-    private static VehicleResult CreateVehicleResult() => new(
+    private static VehicleResult CreateVehicleResult(VehicleStatus? status = null) => new(
         VehicleId,
         "B-1234",
         "Rotkreuz 1/83-1",
@@ -388,7 +715,7 @@ public sealed class VehiclePagesTests
         12345,
         new DateOnly(2027, 6, 15),
         new DateOnly(2027, 1, 15),
-        VehicleStatus.ConditionallyOperational,
+        status ?? VehicleStatus.ConditionallyOperational,
         true,
         false,
         null,
@@ -407,11 +734,6 @@ public sealed class VehiclePagesTests
         public RestoredVehiclesPage()
         {
             SearchText = "RTW";
-            Status = VehicleStatus.Locked;
-            VehicleTypeId = VehiclePagesTests.VehicleTypeId;
-            SortBy = "TYPE";
-            Descending = true;
-            PageNumber = 2;
         }
     }
 }

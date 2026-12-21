@@ -1,0 +1,21 @@
+<MudDialog>
+    <TitleContent>
+        <DialogTitle Title="Fahrzeug" DialogInstance="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <VehicleDetails Id="@Id" IsDialog="true" OnEdit="Edit" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">Schließen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private void Close() => MudDialog.Close();
+    private void Edit() => MudDialog.Close(DialogResult.Ok(true));
+}

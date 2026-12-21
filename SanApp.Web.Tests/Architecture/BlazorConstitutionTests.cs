@@ -44,6 +44,8 @@ public sealed class BlazorConstitutionTests
         foreach (var (directory, fileName) in new[]
                  {
                      ("MedicalDevices", "MedicalDevices.razor"),
+                     ("Vehicles", "Vehicles.razor"),
+                     ("Vehicles", "DueVehicles.razor"),
                      ("Roles", "Roles.razor")
                  })
         {
@@ -55,7 +57,9 @@ public sealed class BlazorConstitutionTests
 
         foreach (var fileName in DynamicallyRenderedDialogs)
         {
-            var directory = fileName == "CreateRoleDialog.razor" ? "Roles" : "MedicalDevices";
+            var directory = fileName == "CreateRoleDialog.razor"
+                ? "Roles"
+                : fileName.StartsWith("Vehicle", StringComparison.Ordinal) ? "Vehicles" : "MedicalDevices";
             var source = File.ReadAllText(Path.Combine(componentRoot, "Pages", directory, fileName));
 
             Assert.DoesNotContain("@rendermode", source, StringComparison.Ordinal);
@@ -104,6 +108,11 @@ public sealed class BlazorConstitutionTests
         "MedicalDeviceDetailsDialog.razor",
         "MedicalDeviceEditDialog.razor",
         "MedicalDeviceInspectionDialog.razor",
+        "VehicleDetailsDialog.razor",
+        "VehicleEditDialog.razor",
+        "VehicleMaintenanceDialog.razor",
+        "VehicleTripDialog.razor",
+        "VehicleDeviceAssignmentDialog.razor",
         "CreateRoleDialog.razor"
     ];
 

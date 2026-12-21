@@ -11,5 +11,6 @@ public sealed class VehicleWithDetailsByIdSpecification : Specification<Vehicle>
         AddInclude(vehicle => vehicle.VehicleType);
         AddInclude(vehicle => vehicle.MaintenanceRecords);
         AddInclude(vehicle => vehicle.MileageReadings);
+        AddInclude(vehicle => vehicle.TripRecords);
     }
 }

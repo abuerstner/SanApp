@@ -1,0 +1,104 @@
+@using SanApp.Application.MedicalDevices
+@using SanApp.Application.Vehicles
+@inject IMediator Mediator
+
+<MudDialog>
+    <TitleContent>
+        <DialogTitle Title="Verlastetes Gerät erfassen" DialogInstance="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="2">
+            @if (Feedback is not null)
+            {
+                <MudAlert Severity="Severity.Error">@Feedback</MudAlert>
+            }
+            @if (IsLoading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (AssignableDevices.Count == 0)
+            {
+                <MudText>Es sind keine Geräte zur Zuordnung verfügbar.</MudText>
+            }
+            else
+            {
+                <MudSelect T="Guid?" Label="Medizinisches Gerät" @bind-Value="SelectedMedicalDeviceId">
+                    <MudSelectItem T="Guid?" Value="@((Guid?)null)">Gerät auswählen</MudSelectItem>
+                    @foreach (var device in AssignableDevices)
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)device.Id)">@device.InventoryNumber — @device.Model (@device.LocationLabel)</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+            <MudStack Row="true" Spacing="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(IsExecuting || IsLoading || SelectedMedicalDeviceId is null)" OnClick="AssignAsync">Zuweisung speichern</MudButton>
+                <MudButton Disabled="@IsExecuting" OnClick="Cancel">Abbrechen</MudButton>
+            </MudStack>
+        </MudStack>
+    </DialogContent>
+</MudDialog>
+
+@code {
+    [Parameter]
+    public Guid VehicleId { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private IReadOnlyList<MedicalDeviceResult> AssignableDevices { get; set; } = [];
+    public Guid? SelectedMedicalDeviceId { get; set; }
+    private bool IsLoading { get; set; }
+    private bool IsExecuting { get; set; }
+    private string? Feedback { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        IsLoading = true;
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetAssignableMedicalDevicesQuery());
+            if (!result.IsSuccess || result.Value is null)
+            {
+                Feedback = result.Errors.FirstOrDefault()?.Message ?? "Die zuweisbaren Geräte konnten nicht geladen werden.";
+                return;
+            }
+
+            AssignableDevices = result.Value;
+        }
+        catch (Exception)
+        {
+            Feedback = "Die zuweisbaren Geräte konnten nicht geladen werden.";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task AssignAsync()
+    {
+        if (SelectedMedicalDeviceId is not Guid medicalDeviceId || IsExecuting) return;
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new AssignMedicalDeviceToVehicleCommand(VehicleId, medicalDeviceId));
+            if (!result.IsSuccess)
+            {
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception)
+        {
+            Feedback = "Das Gerät konnte nicht zugeordnet werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

@@ -1,0 +1,127 @@
+@using SanApp.Application.Vehicles
+@using SanApp.Domain.Vehicles
+@inject IMediator Mediator
+
+<MudDialog>
+    <TitleContent>
+        <DialogTitle Title="Wartung / HU erfassen" DialogInstance="MudDialog" />
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="2">
+            @if (Feedback is not null)
+            {
+                <MudAlert Severity="Severity.Error">@Feedback</MudAlert>
+            }
+            <MudSelect T="VehicleMaintenanceType" Label="Eintragsart" Value="@Form.Type" ValueChanged="TypeChangedAsync">
+                <MudSelectItem T="VehicleMaintenanceType" Value="@VehicleMaintenanceType.Maintenance">Regelwartung</MudSelectItem>
+                <MudSelectItem T="VehicleMaintenanceType" Value="@VehicleMaintenanceType.TechnicalInspection">HU / TÜV</MudSelectItem>
+                <MudSelectItem T="VehicleMaintenanceType" Value="@VehicleMaintenanceType.Repair">Reparatur</MudSelectItem>
+            </MudSelect>
+            <MudDatePicker Label="Durchgeführt am" @bind-Date="Form.PerformedDate" Culture="@GermanCulture" Required="true" />
+            <MudTextField T="string" Label="Werkstatt" @bind-Value="Form.Workshop" Required="true" MaxLength="200" />
+            <MudNumericField T="int?" Label="Kilometerstand" @bind-Value="Form.MileageAtRecord" Required="true" />
+            <MudTextField T="string" Label="Ergebnis / Bemerkungen" @bind-Value="Form.OutcomeAndNotes" Required="true" MaxLength="2000" />
+            @if (Form.Type != VehicleMaintenanceType.Repair)
+            {
+                <MudDatePicker Label="Nächste Fälligkeit" @bind-Date="Form.NextDueDate" Culture="@GermanCulture" Required="true" />
+            }
+            <MudStack Row="true" Spacing="2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsExecuting" OnClick="SaveAsync">Eintrag speichern</MudButton>
+                <MudButton Disabled="@IsExecuting" OnClick="Cancel">Abbrechen</MudButton>
+            </MudStack>
+        </MudStack>
+    </DialogContent>
+</MudDialog>
+
+@code {
+    private static readonly CultureInfo GermanCulture = CultureInfo.GetCultureInfo("de-DE");
+
+    [Parameter]
+    public Guid VehicleId { get; set; }
+
+    [Parameter]
+    public int CurrentMileage { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    public MaintenanceFormModel Form { get; set; } = new();
+
+    private bool IsExecuting { get; set; }
+    private string? Feedback { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Form = new MaintenanceFormModel
+        {
+            Type = VehicleMaintenanceType.Maintenance,
+            PerformedDate = DateTime.Today,
+            MileageAtRecord = CurrentMileage,
+            NextDueDate = DateTime.Today.AddYears(1)
+        };
+    }
+
+    private Task TypeChangedAsync(VehicleMaintenanceType type)
+    {
+        Form.Type = type;
+        Form.NextDueDate = type == VehicleMaintenanceType.Repair ? null : DateTime.Today.AddYears(1);
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (IsExecuting) return;
+        if (Form.PerformedDate is not DateTime performedDate
+            || Form.MileageAtRecord is not int mileage
+            || string.IsNullOrWhiteSpace(Form.Workshop)
+            || string.IsNullOrWhiteSpace(Form.OutcomeAndNotes)
+            || (Form.Type != VehicleMaintenanceType.Repair && Form.NextDueDate is not DateTime))
+        {
+            Feedback = "Bitte vervollständigen Sie Datum, Werkstatt, Kilometerstand, Ergebnis und nächste Fälligkeit.";
+            return;
+        }
+
+        DateOnly? nextDueDate = Form.NextDueDate is DateTime nextDate
+            ? DateOnly.FromDateTime(nextDate)
+            : null;
+        IsExecuting = true;
+        try
+        {
+            var result = await Mediator.SendAsync(new RecordVehicleMaintenanceCommand(
+                VehicleId,
+                Form.Type,
+                DateOnly.FromDateTime(performedDate),
+                Form.Workshop,
+                mileage,
+                Form.OutcomeAndNotes,
+                nextDueDate));
+            if (!result.IsSuccess)
+            {
+                Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
+                return;
+            }
+
+            MudDialog.Close(DialogResult.Ok(true));
+        }
+        catch (Exception)
+        {
+            Feedback = "Der Wartungs- oder Prüfeintrag konnte nicht gespeichert werden.";
+        }
+        finally
+        {
+            IsExecuting = false;
+        }
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public sealed class MaintenanceFormModel
+    {
+        public VehicleMaintenanceType Type { get; set; }
+        public DateTime? PerformedDate { get; set; }
+        public string Workshop { get; set; } = string.Empty;
+        public int? MileageAtRecord { get; set; }
+        public string OutcomeAndNotes { get; set; } = string.Empty;
+        public DateTime? NextDueDate { get; set; }
+    }
+}

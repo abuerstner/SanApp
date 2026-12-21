@@ -50,6 +50,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public DbSet<VehicleMileageEntry> VehicleMileageEntries => Set<VehicleMileageEntry>();
 
+    public DbSet<VehicleTripRecord> VehicleTripRecords => Set<VehicleTripRecord>();
+
     public DbSet<VehicleSettings> VehicleSettings => Set<VehicleSettings>();
 
     public DbSet<PasswordResetRateLimitHit> PasswordResetRateLimitHits => Set<PasswordResetRateLimitHit>();

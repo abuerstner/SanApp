@@ -6,14 +6,21 @@
 @using System.ComponentModel.DataAnnotations
 @using SanApp.Web.Services
 @inject IMediator Mediator
+@inject NavigationManager Navigation
+@inject IAuthorizationService AuthorizationService
 @inject IServiceProvider Services
 
-<PageTitle>@(Id.HasValue ? "Fahrzeug bearbeiten" : "Fahrzeug erfassen")</PageTitle>
-
-<MudPopoverProvider />
+@if (!IsDialog)
+{
+    <PageTitle>@(Id.HasValue ? "Fahrzeug bearbeiten" : "Fahrzeug erfassen")</PageTitle>
+    <MudPopoverProvider />
+}
 
 <MudStack Spacing="3">
-    <MudText Typo="Typo.h4">@(Id.HasValue ? "Fahrzeug bearbeiten" : "Fahrzeug erfassen")</MudText>
+    @if (!IsDialog)
+    {
+        <MudText Typo="Typo.h4">@(Id.HasValue ? "Fahrzeug bearbeiten" : "Fahrzeug erfassen")</MudText>
+    }
     @if (Feedback is not null)
     {
         <MudAlert Severity="@FeedbackSeverity">@Feedback</MudAlert>
@@ -29,42 +36,56 @@
                 <DataAnnotationsValidator />
                 <ValidationSummary />
                 <MudStack Spacing="2">
-                    <MudTextField T="string" Label="Kennzeichen" @bind-Value="Form.LicensePlate" Required="true" MaxLength="30" />
-                    <MudTextField T="string" Label="Funkrufname" @bind-Value="Form.RadioCallSign" Required="true" MaxLength="100" />
-                    <MudSelect T="Guid?" Label="Fahrzeugtyp" @bind-Value="Form.VehicleTypeId" Required="true">
-                        <MudSelectItem T="Guid?" Value="@((Guid?)null)">Fahrzeugtyp auswählen</MudSelectItem>
-                        @foreach (var type in VehicleTypes)
+                    <MudGrid Class="vehicle-form-header" Spacing="3">
+                        <MudItem xs="12" sm="4">
+                            <MudStack Spacing="2">
+                                <MudSelect T="Guid?" Label="Fahrzeugtyp" @bind-Value="Form.VehicleTypeId" Required="true">
+                                    <MudSelectItem T="Guid?" Value="@((Guid?)null)">Fahrzeugtyp auswählen</MudSelectItem>
+                                    @foreach (var type in VehicleTypes)
+                                    {
+                                        <MudSelectItem T="Guid?" Value="@((Guid?)type.Id)">@type.Name@(type.IsActive ? string.Empty : " (inaktiv, bestehend)")</MudSelectItem>
+                                    }
+                                </MudSelect>
+                                <label for="vehicle-image">Fahrzeugbild (JPEG, PNG oder WebP; maximal 2 MB)</label>
+                                <InputFile id="vehicle-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
+                                @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
+                                {
+                                    <img class="vehicle-form-image" src="@imageUrl" alt="Fahrzeugbild-Vorschau" />
+                                }
+                                @if (Form.HasCustomImage || _uploadedImageData is not null)
+                                {
+                                    <MudButton Variant="Variant.Text" OnClick="RemoveUploadedImage">Individuelles Bild entfernen</MudButton>
+                                }
+                            </MudStack>
+                        </MudItem>
+                        <MudItem xs="12" sm="8">
+                            <MudStack Spacing="2">
+                                <MudTextField T="string" Label="Kennzeichen" @bind-Value="Form.LicensePlate" Required="true" MaxLength="30" />
+                                <MudTextField T="string" Label="Funkrufname" @bind-Value="Form.RadioCallSign" Required="true" MaxLength="100" />
+                                <MudTextField T="string" Label="Hersteller" @bind-Value="Form.Manufacturer" Required="true" MaxLength="150" />
+                                <MudTextField T="string" Label="Modell" @bind-Value="Form.Model" Required="true" MaxLength="150" />
+                            </MudStack>
+                        </MudItem>
+                    </MudGrid>
+                    <div class="vehicle-form-properties">
+                        <MudNumericField T="int?" Label="Baujahr / Erstzulassungsjahr" @bind-Value="Form.YearOfManufactureOrRegistration" Required="true" />
+                        @if (Id is null)
                         {
-                            <MudSelectItem T="Guid?" Value="@((Guid?)type.Id)">@type.Name@(type.IsActive ? string.Empty : " (inaktiv, bestehend)")</MudSelectItem>
+                            <MudNumericField T="int?" Label="Aktueller Kilometerstand" @bind-Value="Form.CurrentMileage" Required="true" />
                         }
-                    </MudSelect>
-                    <label for="vehicle-image">Fahrzeugbild (JPEG, PNG oder WebP; maximal 2 MB)</label>
-                    <InputFile id="vehicle-image" OnChange="ImageChangedAsync" accept="image/jpeg,image/png,image/webp" />
-                    @if (ImagePreviewUrl is { Length: > 0 } imageUrl)
-                    {
-                        <img src="@imageUrl" alt="Fahrzeugbild-Vorschau" width="180" height="120" style="object-fit:cover;border-radius:4px" />
-                    }
-                    @if (Form.HasCustomImage || _uploadedImageData is not null)
-                    {
-                        <MudButton Variant="Variant.Text" OnClick="RemoveUploadedImage">Individuelles Bild entfernen</MudButton>
-                    }
-                    <MudTextField T="string" Label="Hersteller" @bind-Value="Form.Manufacturer" Required="true" MaxLength="150" />
-                    <MudTextField T="string" Label="Modell" @bind-Value="Form.Model" Required="true" MaxLength="150" />
-                    <MudNumericField T="int?" Label="Baujahr / Erstzulassungsjahr" @bind-Value="Form.YearOfManufactureOrRegistration" Required="true" />
-                    @if (Id is null)
-                    {
-                        <MudNumericField T="int?" Label="Aktueller Kilometerstand" @bind-Value="Form.CurrentMileage" Required="true" />
-                    }
-                    else
-                    {
-                        <MudTextField T="string" Label="Aktueller Kilometerstand" Value="@Form.CurrentMileage?.ToString("N0", GermanCulture)" ReadOnly="true" />
-                        <MudText>Der Kilometerstand wird über die Kilometerstandsaktion im Fahrzeugdetail gepflegt.</MudText>
-                    }
-                    <MudDatePicker Label="Nächste HU / TÜV fällig am" @bind-Date="Form.NextTechnicalInspectionDueDate" Culture="@GermanCulture" Required="true" />
-                    <MudDatePicker Label="Nächste Wartung fällig am (optional)" @bind-Date="Form.NextMaintenanceDueDate" Culture="@GermanCulture" />
+                        else
+                        {
+                            <div>
+                                <MudTextField T="string" Label="Aktueller Kilometerstand" Value="@Form.CurrentMileage?.ToString("N0", GermanCulture)" ReadOnly="true" />
+                                <MudText>Der Kilometerstand wird über die Kilometerstandsaktion im Fahrzeugdetail gepflegt.</MudText>
+                            </div>
+                        }
+                        <MudDatePicker Label="Nächste HU / TÜV fällig am" @bind-Date="Form.NextTechnicalInspectionDueDate" Culture="@GermanCulture" Required="true" />
+                        <MudDatePicker Label="Nächste Wartung fällig am (optional)" @bind-Date="Form.NextMaintenanceDueDate" Culture="@GermanCulture" />
+                    </div>
                     <MudStack Row="true" Spacing="2">
                         <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@IsSaving">Speichern</MudButton>
-                        <MudButton Href="@(Id.HasValue ? $"/vehicles/{Id}" : "/vehicles")" Variant="Variant.Text">Abbrechen</MudButton>
+                        <MudButton OnClick="Cancel" Variant="Variant.Text">Abbrechen</MudButton>
                     </MudStack>
                 </MudStack>
             </EditForm>
@@ -89,6 +110,15 @@
 
     [Parameter]
     public Guid? Id { get; set; }
+
+    [Parameter]
+    public bool IsDialog { get; set; }
+
+    [CascadingParameter]
+    private IMudDialogInstance? MudDialog { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
     [PersistentState]
     public VehicleFormModel? Form { get; set; }
@@ -123,6 +153,18 @@
         Feedback = null;
         FeedbackSeverity = Severity.Error;
         Saved = false;
+
+        if (!await HasPermissionAsync(PermissionCatalog.VehiclesManage))
+        {
+            if (version != _loadVersion) return;
+            Form = null;
+            _hasLoaded = false;
+            IsLoading = false;
+            Feedback = "Sie sind nicht berechtigt, dieses Formular zu öffnen.";
+            return;
+        }
+
+        if (version != _loadVersion) return;
 
         try
         {
@@ -217,6 +259,12 @@
         }
     }
 
+    private async Task<bool> HasPermissionAsync(string policy)
+    {
+        var state = await AuthenticationStateTask;
+        return (await AuthorizationService.AuthorizeAsync(state.User, policy)).Succeeded;
+    }
+
     private async Task SaveAsync()
     {
         if (IsSaving || Form is null || Form.VehicleTypeId is not Guid vehicleTypeId
@@ -226,10 +274,24 @@
             return;
         }
 
+        var version = _loadVersion;
+        var vehicleId = Id;
+        var form = Form;
         IsSaving = true;
         Feedback = null;
         try
         {
+            var authorized = await HasPermissionAsync(PermissionCatalog.VehiclesManage);
+            if (version != _loadVersion || vehicleId != Id || !ReferenceEquals(Form, form)) return;
+            if (!authorized)
+            {
+                Form = null;
+                IsReady = false;
+                _hasLoaded = false;
+                Feedback = "Sie sind nicht berechtigt, dieses Fahrzeug zu speichern.";
+                return;
+            }
+
             DateOnly? nextMaintenanceDate = Form.NextMaintenanceDueDate is DateTime maintenanceDate
                 ? DateOnly.FromDateTime(maintenanceDate)
                 : null;
@@ -259,6 +321,7 @@
                     nextMaintenanceDate,
                     _uploadedImageData,
                     _uploadedImageContentType));
+            if (version != _loadVersion || vehicleId != Id || !ReferenceEquals(Form, form)) return;
             if (!result.IsSuccess || result.Value is null)
             {
                 Feedback = string.Join(" ", result.Errors.Select(error => error.Message));
@@ -267,6 +330,12 @@
 
             Form.Id = result.Value.Id;
             (Services.GetService(typeof(VehicleChangeNotifier)) as VehicleChangeNotifier)?.NotifyChanged();
+            if (IsDialog)
+            {
+                MudDialog?.Close(DialogResult.Ok(true));
+                return;
+            }
+
             Saved = true;
         }
         catch (Exception)
@@ -277,6 +346,17 @@
         {
             IsSaving = false;
         }
+    }
+
+    private void Cancel()
+    {
+        if (IsDialog)
+        {
+            MudDialog?.Cancel();
+            return;
+        }
+
+        Navigation.NavigateTo(Id.HasValue ? $"/vehicles/{Id}" : "/vehicles");
     }
 
     private async Task ImageChangedAsync(InputFileChangeEventArgs args)

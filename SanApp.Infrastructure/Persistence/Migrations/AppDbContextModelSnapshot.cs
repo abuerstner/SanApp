@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216111934_AddVehicleAndDeviceImages";
+    public override string LastMigrationId => "20261219110813_AddVehicleTripRecords";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -753,6 +753,46 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleTripRecord", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Driver")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<int>("EndMileage")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("EndedAt")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("timestamp without time zone");
+
+                b.Property<Guid>("VehicleId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("VehicleId", "StartedAt")
+                    .HasDatabaseName("IX_VehicleTripRecords_VehicleId_StartedAt");
+
+                b.ToTable("VehicleTripRecords", t =>
+                    {
+                        t.HasCheckConstraint("CK_VehicleTripRecords_EndAfterStart", "\"EndedAt\" > \"StartedAt\"");
+
+                        t.HasCheckConstraint("CK_VehicleTripRecords_EndMileage_NonNegative", "\"EndMileage\" >= 0");
+                    });
+            });
+
         modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleType", b =>
             {
                 b.Property<Guid>("Id")
@@ -1211,6 +1251,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleTripRecord", b =>
+            {
+                b.HasOne("SanApp.Domain.Vehicles.Vehicle", null)
+                    .WithMany("TripRecords")
+                    .HasForeignKey("VehicleId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationDelivery", b =>
             {
                 b.HasOne("SanApp.Infrastructure.Persistence.MedicalDeviceNotificationTransition", null)
@@ -1249,6 +1298,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("MaintenanceRecords");
 
                 b.Navigation("MileageReadings");
+
+                b.Navigation("TripRecords");
             });
 #pragma warning restore 612, 618
     }
