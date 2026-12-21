@@ -17,7 +17,20 @@
     </MudPaper>
 
     <MudGrid Spacing="3">
-       
+        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesNotifications">
+            <Authorized>
+                <MudItem xs="12" md="6">
+                    <MedicalDeviceDueNotificationsCard />
+                </MudItem>
+            </Authorized>
+        </AuthorizeView>
+        <AuthorizeView Policy="@PermissionCatalog.VehiclesNotifications">
+            <Authorized>
+                <MudItem xs="12" md="6">
+                    <VehicleDueNotificationsCard />
+                </MudItem>
+            </Authorized>
+        </AuthorizeView>
 
         <MudItem xs="12" md="7">
             <MudPaper Class="home-panel pa-5" Elevation="0">
@@ -72,5 +85,5 @@
 </MudStack>
 
 @code {
-   
 }
+

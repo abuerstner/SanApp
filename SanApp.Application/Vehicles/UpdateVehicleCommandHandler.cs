@@ -96,6 +96,7 @@ public sealed class UpdateVehicleCommandHandler(
                     command.Manufacturer,
                     command.Model,
                     command.YearOfManufactureOrRegistration,
+                    command.CurrentMileage ?? vehicle.CurrentMileage,
                     command.NextTechnicalInspectionDueDate,
                     command.NextMaintenanceDueDate,
                     clock.GetCurrentDate()))

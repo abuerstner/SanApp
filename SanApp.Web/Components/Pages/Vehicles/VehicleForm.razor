@@ -69,17 +69,7 @@
                     </MudGrid>
                     <div class="vehicle-form-properties">
                         <MudNumericField T="int?" Label="Baujahr / Erstzulassungsjahr" @bind-Value="Form.YearOfManufactureOrRegistration" Required="true" />
-                        @if (Id is null)
-                        {
-                            <MudNumericField T="int?" Label="Aktueller Kilometerstand" @bind-Value="Form.CurrentMileage" Required="true" />
-                        }
-                        else
-                        {
-                            <div>
-                                <MudTextField T="string" Label="Aktueller Kilometerstand" Value="@Form.CurrentMileage?.ToString("N0", GermanCulture)" ReadOnly="true" />
-                                <MudText>Der Kilometerstand wird über die Kilometerstandsaktion im Fahrzeugdetail gepflegt.</MudText>
-                            </div>
-                        }
+                        <MudNumericField T="int?" Label="Kilometerstand" @bind-Value="Form.CurrentMileage" Required="true" Min="0" />
                         <MudDatePicker Label="Nächste HU / TÜV fällig am" @bind-Date="Form.NextTechnicalInspectionDueDate" Culture="@GermanCulture" Required="true" />
                         <MudDatePicker Label="Nächste Wartung fällig am (optional)" @bind-Date="Form.NextMaintenanceDueDate" Culture="@GermanCulture" />
                     </div>
@@ -269,6 +259,7 @@
     {
         if (IsSaving || Form is null || Form.VehicleTypeId is not Guid vehicleTypeId
             || Form.YearOfManufactureOrRegistration is not int year
+            || Form.CurrentMileage is not int currentMileage
             || Form.NextTechnicalInspectionDueDate is not DateTime nextInspectionDate)
         {
             return;
@@ -308,7 +299,8 @@
                     nextMaintenanceDate,
                     _uploadedImageData,
                     _uploadedImageContentType,
-                    _removeImage))
+                    _removeImage,
+                    currentMileage))
                 : await Mediator.SendAsync(new CreateVehicleCommand(
                     Form.LicensePlate,
                     Form.RadioCallSign,
@@ -316,11 +308,11 @@
                     Form.Manufacturer,
                     Form.Model,
                     year,
-                    Form.CurrentMileage ?? 0,
                     DateOnly.FromDateTime(nextInspectionDate),
                     nextMaintenanceDate,
                     _uploadedImageData,
-                    _uploadedImageContentType));
+                    _uploadedImageContentType,
+                    currentMileage));
             if (version != _loadVersion || vehicleId != Id || !ReferenceEquals(Form, form)) return;
             if (!result.IsSuccess || result.Value is null)
             {
@@ -413,6 +405,7 @@
         [Range(1886, 9999, ErrorMessage = "Das Baujahr oder Erstzulassungsjahr ist ungültig.")]
         public int? YearOfManufactureOrRegistration { get; set; }
 
+        [Required(ErrorMessage = "Geben Sie einen Kilometerstand ein.")]
         [Range(0, int.MaxValue, ErrorMessage = "Der Kilometerstand darf nicht negativ sein.")]
         public int? CurrentMileage { get; set; } = 0;
 

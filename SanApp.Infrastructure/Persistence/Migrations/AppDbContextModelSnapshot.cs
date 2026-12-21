@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219110813_AddVehicleTripRecords";
+    public override string LastMigrationId => "20261221122602_AddVehicleTripStartMileage";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -665,9 +665,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
-                b.Property<int>("MileageAtRecord")
-                    .HasColumnType("integer");
-
                 b.Property<DateOnly?>("NextDueDate")
                     .HasColumnType("date");
 
@@ -697,35 +694,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("VehicleId", "PerformedDate")
                     .HasDatabaseName("IX_VehicleMaintenanceRecords_VehicleId_PerformedDate");
 
-                b.ToTable("VehicleMaintenanceRecords", t =>
-                    {
-                        t.HasCheckConstraint("CK_VehicleMaintenanceRecords_MileageAtRecord_NonNegative", "\"MileageAtRecord\" >= 0");
-                    });
-            });
-
-        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleMileageEntry", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<int>("Mileage")
-                    .HasColumnType("integer");
-
-                b.Property<DateOnly>("RecordedDate")
-                    .HasColumnType("date");
-
-                b.Property<Guid>("VehicleId")
-                    .HasColumnType("uuid");
-
-                b.HasKey("Id");
-
-                b.HasIndex("VehicleId", "RecordedDate")
-                    .HasDatabaseName("IX_VehicleMileageEntries_VehicleId_RecordedDate");
-
-                b.ToTable("VehicleMileageEntries", t =>
-                    {
-                        t.HasCheckConstraint("CK_VehicleMileageEntries_Mileage_NonNegative", "\"Mileage\" >= 0");
-                    });
+                b.ToTable("VehicleMaintenanceRecords");
             });
 
         modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleSettings", b =>
@@ -774,6 +743,9 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)");
 
+                b.Property<int>("StartMileage")
+                    .HasColumnType("integer");
+
                 b.Property<DateTime>("StartedAt")
                     .HasColumnType("timestamp without time zone");
 
@@ -790,6 +762,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_VehicleTripRecords_EndAfterStart", "\"EndedAt\" > \"StartedAt\"");
 
                         t.HasCheckConstraint("CK_VehicleTripRecords_EndMileage_NonNegative", "\"EndMileage\" >= 0");
+
+                        t.HasCheckConstraint("CK_VehicleTripRecords_StartMileage_NonNegative", "\"StartMileage\" >= 0");
                     });
             });
 
@@ -1242,15 +1216,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleMileageEntry", b =>
-            {
-                b.HasOne("SanApp.Domain.Vehicles.Vehicle", null)
-                    .WithMany("MileageReadings")
-                    .HasForeignKey("VehicleId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("SanApp.Domain.Vehicles.VehicleTripRecord", b =>
             {
                 b.HasOne("SanApp.Domain.Vehicles.Vehicle", null)
@@ -1296,8 +1261,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("SanApp.Domain.Vehicles.Vehicle", b =>
             {
                 b.Navigation("MaintenanceRecords");
-
-                b.Navigation("MileageReadings");
 
                 b.Navigation("TripRecords");
             });

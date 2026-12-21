@@ -10,6 +10,7 @@ public sealed class VehicleTripRecordConfiguration : IEntityTypeConfiguration<Ve
     {
         builder.ToTable("VehicleTripRecords", table =>
         {
+            table.HasCheckConstraint("CK_VehicleTripRecords_StartMileage_NonNegative", "\"StartMileage\" >= 0");
             table.HasCheckConstraint("CK_VehicleTripRecords_EndMileage_NonNegative", "\"EndMileage\" >= 0");
             table.HasCheckConstraint("CK_VehicleTripRecords_EndAfterStart", "\"EndedAt\" > \"StartedAt\"");
         });
@@ -20,6 +21,7 @@ public sealed class VehicleTripRecordConfiguration : IEntityTypeConfiguration<Ve
             .IsRequired();
         builder.Property(record => record.StartedAt).HasColumnType("timestamp without time zone").IsRequired();
         builder.Property(record => record.EndedAt).HasColumnType("timestamp without time zone").IsRequired();
+        builder.Property(record => record.StartMileage).IsRequired();
         builder.Property(record => record.EndMileage).IsRequired();
         builder.Property(record => record.Driver).HasMaxLength(200).IsRequired();
         builder.Property(record => record.Reason).HasMaxLength(1000).IsRequired();

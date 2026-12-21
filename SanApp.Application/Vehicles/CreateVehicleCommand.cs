@@ -10,8 +10,8 @@ public sealed record CreateVehicleCommand(
     string Manufacturer,
     string Model,
     int YearOfManufactureOrRegistration,
-    int CurrentMileage,
     DateOnly NextTechnicalInspectionDueDate,
     DateOnly? NextMaintenanceDueDate,
     byte[]? ImageData = null,
-    string? ImageContentType = null) : ICommand<OperationResult<VehicleResult>>;
+    string? ImageContentType = null,
+    int CurrentMileage = 0) : ICommand<OperationResult<VehicleResult>>;

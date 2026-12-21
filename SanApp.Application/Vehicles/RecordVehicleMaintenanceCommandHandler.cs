@@ -34,7 +34,6 @@ public sealed class RecordVehicleMaintenanceCommandHandler(
                     command.Type,
                     command.PerformedDate,
                     command.Workshop,
-                    command.MileageAtRecord,
                     command.OutcomeAndNotes,
                     command.NextDueDate,
                     clock.GetCurrentDate(),

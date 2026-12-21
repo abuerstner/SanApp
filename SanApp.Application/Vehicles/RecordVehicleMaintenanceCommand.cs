@@ -9,6 +9,5 @@ public sealed record RecordVehicleMaintenanceCommand(
     VehicleMaintenanceType Type,
     DateOnly PerformedDate,
     string Workshop,
-    int MileageAtRecord,
     string OutcomeAndNotes,
     DateOnly? NextDueDate) : ICommand<OperationResult<VehicleMaintenanceResult>>;

@@ -16,14 +16,8 @@
             </MudContainer>
         </MudAppBar>
         <MudMainContent Class="app-main">
-            <MudContainer MaxWidth="MaxWidth.Large" Class="app-content">
+            <div class="app-content">
                 <div class="app-workspace">
-                    <input id="navigation-toggle" type="checkbox" class="navigation-toggle-input"
-                           aria-controls="app-sidebar" />
-                    <label for="navigation-toggle" class="navigation-toggle">
-                        <MudIcon Icon="@Icons.Material.Filled.Menu" />
-                        <span>Navigation</span>
-                    </label>
                     <aside id="app-sidebar" class="app-sidebar" aria-label="Hauptnavigation">
                         <MudPaper Class="navigation-panel" Elevation="0" Outlined="true">
                             <NavMenu />
@@ -38,7 +32,7 @@
                         <MudText Typo="Typo.caption" Class="app-footer">Sanitätsdienstverwaltung</MudText>
                     </div>
                 </div>
-            </MudContainer>
+            </div>
         </MudMainContent>
     </MudLayout>
 </CascadingValue>

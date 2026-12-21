@@ -1,0 +1,82 @@
+@using SanApp.Application.MedicalDevices
+@using SanApp.Domain.MedicalDevices
+@implements IAsyncDisposable
+@inject IMediator Mediator
+
+<MudPaper Class="home-panel pa-5" Elevation="0">
+    <MudStack Spacing="2">
+        <div class="d-flex align-center justify-space-between">
+            <MudText Typo="Typo.h6">Gerätefälligkeiten</MudText>
+            <MudButton Href="/medical-devices/due" Size="Size.Small" Variant="Variant.Text">
+                Alle ansehen
+            </MudButton>
+        </div>
+        @if (Error is not null)
+        {
+            <MudAlert Severity="Severity.Error">@Error</MudAlert>
+        }
+        else if (Notice is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else
+        {
+            <MudText Typo="Typo.body2">
+                @Notice.DueSoonCount bald fällig, @Notice.OverdueCount überfällig.
+            </MudText>
+            <MudTable T="DueMedicalDeviceNotificationResult" Items="Notice.Devices" Hover="true" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>Status</MudTh>
+                    <MudTh>Prüfung fällig am</MudTh>
+                    <MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate Context="device">
+                    <MudTd DataLabel="Status">@(device.Status == DeviceStatus.DueSoon ? "Bald fällig" : "Überfällig / Gesperrt")</MudTd>
+                    <MudTd DataLabel="Prüfung fällig am">
+                        @device.NextInspectionDueDate.ToString("dd.MM.yyyy", CultureInfo.GetCultureInfo("de-DE"))
+                    </MudTd>
+                    <MudTd>
+                        <AuthorizeView Policy="@PermissionCatalog.MedicalDevicesView">
+                            <Authorized>
+                                <MudButton Href="@($"/medical-devices/{device.Id}")" Size="Size.Small">
+                                    Gerät ansehen
+                                </MudButton>
+                            </Authorized>
+                        </AuthorizeView>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Class="pa-4">Keine Geräte sind bald fällig oder überfällig.</MudText>
+                </NoRecordsContent>
+            </MudTable>
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    private readonly CancellationTokenSource _cancellation = new();
+    private DueDevicesNotificationResult? Notice { get; set; }
+    private string? Error { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var result = await Mediator.QueryAsync(new GetDueAndOverdueMedicalDevicesQuery(), _cancellation.Token);
+            Notice = result.IsSuccess ? result.Value : null;
+            Error = result.IsSuccess
+                ? null
+                : result.Errors.FirstOrDefault()?.Message ?? "Die Gerätefälligkeiten konnten nicht geladen werden.";
+        }
+        catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
+        {
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _cancellation.Cancel();
+        _cancellation.Dispose();
+        return ValueTask.CompletedTask;
+    }
+}

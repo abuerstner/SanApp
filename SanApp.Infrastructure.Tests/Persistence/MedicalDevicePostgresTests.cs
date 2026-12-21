@@ -77,7 +77,6 @@ public sealed class MedicalDevicePostgresTests
                     .ToArrayAsync(token);
                 Assert.Equal(["KTW", "Mannschaftstransportwagen", "NEF", "NotfallKTW", "RTW"], vehicleTypeNames);
                 Assert.Equal(0, await setup.VehicleMaintenanceRecords.CountAsync(token));
-                Assert.Equal(0, await setup.VehicleMileageEntries.CountAsync(token));
                 var migratedDevice = await setup.MedicalDevices.Include(device => device.Category)
                     .SingleAsync(device => device.Id == new MedicalDeviceId(legacyDeviceId), token);
                 Assert.Equal("MED-000007", migratedDevice.InventoryNumber.Value);

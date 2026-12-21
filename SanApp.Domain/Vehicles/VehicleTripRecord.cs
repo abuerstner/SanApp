@@ -11,6 +11,7 @@ public sealed class VehicleTripRecord
         VehicleId vehicleId,
         DateTime startedAt,
         DateTime endedAt,
+        int startMileage,
         int endMileage,
         string driver,
         string reason)
@@ -19,6 +20,7 @@ public sealed class VehicleTripRecord
         VehicleId = vehicleId;
         StartedAt = startedAt;
         EndedAt = endedAt;
+        StartMileage = startMileage;
         EndMileage = endMileage;
         Driver = driver;
         Reason = reason;
@@ -31,6 +33,8 @@ public sealed class VehicleTripRecord
     public DateTime StartedAt { get; private set; }
 
     public DateTime EndedAt { get; private set; }
+
+    public int StartMileage { get; private set; }
 
     public int EndMileage { get; private set; }
 

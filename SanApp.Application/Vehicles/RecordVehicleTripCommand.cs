@@ -7,6 +7,7 @@ public sealed record RecordVehicleTripCommand(
     Guid VehicleId,
     DateTime StartedAt,
     DateTime EndedAt,
+    int StartMileage,
     int EndMileage,
     string Driver,
     string Reason) : ICommand<OperationResult<VehicleTripResult>>;

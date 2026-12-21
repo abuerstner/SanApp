@@ -7,7 +7,6 @@ public sealed record VehicleMaintenanceResult(
     VehicleMaintenanceType Type,
     DateOnly PerformedDate,
     string Workshop,
-    int MileageAtRecord,
     string OutcomeAndNotes,
     DateOnly? NextDueDate)
 {
@@ -16,7 +15,6 @@ public sealed record VehicleMaintenanceResult(
         record.Type,
         record.PerformedDate,
         record.Workshop,
-        record.MileageAtRecord,
         record.OutcomeAndNotes,
         record.NextDueDate);
 }

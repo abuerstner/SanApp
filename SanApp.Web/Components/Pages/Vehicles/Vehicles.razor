@@ -102,6 +102,7 @@
                                 <Authorized>
                                     @if (!cell.Item.IsDecommissioned)
                                     {
+                                        <MudIconButton OnClick="@(() => OpenTripDialogAsync(cell.Item))" Icon="@Icons.Material.Filled.AddRoad" title="Fahrt erfassen" aria-label="Fahrt erfassen" Size="Size.Small" />
                                         <MudIconButton OnClick="@(() => OpenEditDialogAsync(cell.Item.Id))" Icon="@Icons.Material.Filled.Edit" aria-label="Bearbeiten" Size="Size.Small" />
                                     }
                                 </Authorized>
@@ -273,6 +274,25 @@
             new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseOnEscapeKey = true });
         var result = await dialog.Result;
         if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenTripDialogAsync(VehicleResult vehicle)
+    {
+        if (vehicle.IsDecommissioned) return;
+
+        var dialog = await DialogService.ShowAsync<VehicleTripDialog>(
+            "Fahrt erfassen",
+            new DialogParameters
+            {
+                [nameof(VehicleTripDialog.VehicleId)] = vehicle.Id,
+                [nameof(VehicleTripDialog.CurrentMileage)] = vehicle.CurrentMileage
+            },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        if (result is { Canceled: false, Data: true })
         {
             await LoadAsync();
         }

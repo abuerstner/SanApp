@@ -6,7 +6,6 @@ namespace SanApp.Domain.Vehicles;
 public sealed class Vehicle : AggregateRoot
 {
     private readonly List<VehicleMaintenanceRecord> _maintenanceRecords = [];
-    private readonly List<VehicleMileageEntry> _mileageReadings = [];
     private readonly List<VehicleTripRecord> _tripRecords = [];
 
     private Vehicle()
@@ -38,7 +37,6 @@ public sealed class Vehicle : AggregateRoot
         CurrentMileage = currentMileage;
         NextTechnicalInspectionDueDate = nextTechnicalInspectionDueDate;
         NextMaintenanceDueDate = nextMaintenanceDueDate;
-        _mileageReadings.Add(new VehicleMileageEntry(Guid.NewGuid(), id, currentDate, currentMileage));
         RefreshStatus(currentDate);
     }
 
@@ -83,9 +81,6 @@ public sealed class Vehicle : AggregateRoot
     public IReadOnlyCollection<VehicleMaintenanceRecord> MaintenanceRecords =>
         _maintenanceRecords.OrderBy(record => record.PerformedDate).ThenBy(record => record.Id).ToArray();
 
-    public IReadOnlyCollection<VehicleMileageEntry> MileageReadings =>
-        _mileageReadings.OrderBy(reading => reading.RecordedDate).ThenBy(reading => reading.Id).ToArray();
-
     public IReadOnlyCollection<VehicleTripRecord> TripRecords =>
         _tripRecords.OrderBy(record => record.StartedAt).ThenBy(record => record.Id).ToArray();
 
@@ -114,8 +109,8 @@ public sealed class Vehicle : AggregateRoot
             || !vehicleType.IsActive
             || !IsValidText(manufacturer, 150)
             || !IsValidText(model, 150)
-            || !IsValidYear(yearOfManufactureOrRegistration, currentDate)
-            || currentMileage < 0)
+            || currentMileage < 0
+            || !IsValidYear(yearOfManufactureOrRegistration, currentDate))
         {
             return false;
         }
@@ -142,6 +137,7 @@ public sealed class Vehicle : AggregateRoot
         string? manufacturer,
         string? model,
         int yearOfManufactureOrRegistration,
+        int currentMileage,
         DateOnly nextTechnicalInspectionDueDate,
         DateOnly? nextMaintenanceDueDate,
         DateOnly currentDate)
@@ -153,6 +149,8 @@ public sealed class Vehicle : AggregateRoot
             || (!vehicleType.IsActive && vehicleType.Id != VehicleTypeId)
             || !IsValidText(manufacturer, 150)
             || !IsValidText(model, 150)
+            || currentMileage < 0
+            || _tripRecords.Any(record => record.EndMileage > currentMileage)
             || !IsValidYear(yearOfManufactureOrRegistration, currentDate))
         {
             return false;
@@ -166,6 +164,7 @@ public sealed class Vehicle : AggregateRoot
         Manufacturer = manufacturer!.Trim();
         Model = model!.Trim();
         YearOfManufactureOrRegistration = yearOfManufactureOrRegistration;
+        CurrentMileage = currentMileage;
         NextTechnicalInspectionDueDate = nextTechnicalInspectionDueDate;
         NextMaintenanceDueDate = nextMaintenanceDueDate;
         RefreshStatus(currentDate);
@@ -241,23 +240,10 @@ public sealed class Vehicle : AggregateRoot
         return Status;
     }
 
-    public bool TryRecordMileage(DateOnly recordedDate, int mileage, out VehicleMileageEntry? entry)
-    {
-        entry = null;
-        if (IsDecommissioned || !IsMileageChronological(recordedDate, mileage))
-        {
-            return false;
-        }
-
-        entry = new VehicleMileageEntry(Guid.NewGuid(), Id, recordedDate, mileage);
-        _mileageReadings.Add(entry);
-        UpdateCurrentMileage();
-        return true;
-    }
-
     public bool TryRecordTrip(
         DateTime startedAt,
         DateTime endedAt,
+        int startMileage,
         int endMileage,
         string? driver,
         string? reason,
@@ -266,6 +252,9 @@ public sealed class Vehicle : AggregateRoot
         record = null;
         if (IsDecommissioned
             || endedAt <= startedAt
+            || startMileage < CurrentMileage
+            || startMileage < 0
+            || endMileage <= startMileage
             || !IsValidText(driver, 200)
             || !IsValidText(reason, 1000)
             || _tripRecords.Any(existing => startedAt < existing.EndedAt && endedAt > existing.StartedAt))
@@ -274,7 +263,7 @@ public sealed class Vehicle : AggregateRoot
         }
 
         var endedDate = DateOnly.FromDateTime(endedAt);
-        if (!IsMileageChronological(endedDate, endMileage))
+        if (!IsTripMileageChronological(endedDate, endMileage))
         {
             return false;
         }
@@ -284,12 +273,12 @@ public sealed class Vehicle : AggregateRoot
             Id,
             DateTime.SpecifyKind(startedAt, DateTimeKind.Unspecified),
             DateTime.SpecifyKind(endedAt, DateTimeKind.Unspecified),
+            startMileage,
             endMileage,
             driver!.Trim(),
             reason!.Trim());
         _tripRecords.Add(record);
-        _mileageReadings.Add(new VehicleMileageEntry(Guid.NewGuid(), Id, endedDate, endMileage));
-        UpdateCurrentMileage();
+        CurrentMileage = _tripRecords.MaxBy(existing => existing.EndedAt)!.EndMileage;
         return true;
     }
 
@@ -297,7 +286,6 @@ public sealed class Vehicle : AggregateRoot
         VehicleMaintenanceType type,
         DateOnly performedDate,
         string? workshop,
-        int mileageAtRecord,
         string? outcomeAndNotes,
         DateOnly? nextDueDate,
         DateOnly currentDate,
@@ -315,18 +303,15 @@ public sealed class Vehicle : AggregateRoot
             || !IsValidText(outcomeAndNotes, 2000)
             || (type == VehicleMaintenanceType.Repair && nextDueDate is not null)
             || (type != VehicleMaintenanceType.Repair
-                && (nextDueDate is null || nextDueDate <= performedDate))
-            || !IsMileageChronological(performedDate, mileageAtRecord))
+                && (nextDueDate is null || nextDueDate <= performedDate)))
         {
-            error = "Die Wartungs- oder Prüfdaten sind ungültig oder der Kilometerstand ist chronologisch rückläufig.";
+            error = "Die Wartungs- oder Prüfdaten sind ungültig.";
             return false;
         }
 
         record = new VehicleMaintenanceRecord(
-            Guid.NewGuid(), Id, type, performedDate, workshop!.Trim(), mileageAtRecord, outcomeAndNotes!.Trim(), nextDueDate);
+            Guid.NewGuid(), Id, type, performedDate, workshop!.Trim(), outcomeAndNotes!.Trim(), nextDueDate);
         _maintenanceRecords.Add(record);
-        _mileageReadings.Add(new VehicleMileageEntry(Guid.NewGuid(), Id, performedDate, mileageAtRecord));
-        UpdateCurrentMileage();
 
         if (type == VehicleMaintenanceType.TechnicalInspection)
         {
@@ -341,29 +326,27 @@ public sealed class Vehicle : AggregateRoot
         return true;
     }
 
-    private bool IsMileageChronological(DateOnly recordedDate, int mileage)
+    private bool IsTripMileageChronological(DateOnly recordedDate, int mileage)
     {
         if (mileage < 0)
         {
             return false;
         }
 
-        var previousReadings = _mileageReadings
-            .Where(reading => reading.RecordedDate <= recordedDate)
-            .Select(reading => reading.Mileage);
-        var nextReadings = _mileageReadings
-            .Where(reading => reading.RecordedDate > recordedDate)
-            .Select(reading => reading.Mileage);
-        return (!previousReadings.Any() || mileage >= previousReadings.Max())
-            && (!nextReadings.Any() || mileage <= nextReadings.Min());
-    }
+        var latestRecordedTrip = _tripRecords.MaxBy(record => record.EndedAt);
+        if (latestRecordedTrip is null && mileage < CurrentMileage) return false;
+        if (latestRecordedTrip is not null
+            && recordedDate >= DateOnly.FromDateTime(latestRecordedTrip.EndedAt)
+            && mileage < CurrentMileage) return false;
 
-    private void UpdateCurrentMileage()
-    {
-        var latestDate = _mileageReadings.Max(reading => reading.RecordedDate);
-        CurrentMileage = _mileageReadings
-            .Where(reading => reading.RecordedDate == latestDate)
-            .Max(reading => reading.Mileage);
+        var previousTrips = _tripRecords
+            .Where(record => DateOnly.FromDateTime(record.EndedAt) <= recordedDate)
+            .Select(record => record.EndMileage);
+        var nextTrips = _tripRecords
+            .Where(record => DateOnly.FromDateTime(record.EndedAt) > recordedDate)
+            .Select(record => record.EndMileage);
+        return (!previousTrips.Any() || mileage >= previousTrips.Max())
+            && (!nextTrips.Any() || mileage <= nextTrips.Min());
     }
 
     private static bool IsValidText(string? value, int maximumLength) =>

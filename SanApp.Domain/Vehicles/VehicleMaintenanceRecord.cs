@@ -12,7 +12,6 @@ public sealed class VehicleMaintenanceRecord
         VehicleMaintenanceType type,
         DateOnly performedDate,
         string workshop,
-        int mileageAtRecord,
         string outcomeAndNotes,
         DateOnly? nextDueDate)
     {
@@ -21,7 +20,6 @@ public sealed class VehicleMaintenanceRecord
         Type = type;
         PerformedDate = performedDate;
         Workshop = workshop;
-        MileageAtRecord = mileageAtRecord;
         OutcomeAndNotes = outcomeAndNotes;
         NextDueDate = nextDueDate;
     }
@@ -35,8 +33,6 @@ public sealed class VehicleMaintenanceRecord
     public DateOnly PerformedDate { get; private set; }
 
     public string Workshop { get; private set; } = string.Empty;
-
-    public int MileageAtRecord { get; private set; }
 
     public string OutcomeAndNotes { get; private set; } = string.Empty;
 
